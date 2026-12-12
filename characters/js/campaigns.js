@@ -1,8 +1,8 @@
 'use strict';
 (() => {
 const app=$('app'),root=document.createElement('section');root.id='campaignRoot';root.hidden=true;app.after(root);
-const css=document.createElement('style');css.textContent='#campaignRoot .panel{margin-bottom:14px}#campaignRoot .campaign-card{padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:9px;background:#fff9ec;overflow-wrap:anywhere}#campaignRoot .campaign-card h3{margin-bottom:6px}#campaignRoot form{display:grid;gap:8px;margin:12px 0}#campaignRoot form button{justify-self:start}#campaignRoot .tabs{flex-wrap:wrap}#campaignRoot .tabs button{flex:0 0 auto}#campaignRoot .tabs button.active{background:var(--accent);color:white}#campaignRoot .campaign-card p{white-space:pre-wrap}#campaignRoot [data-ca]{margin:3px 4px 3px 0}@media print{#campaignRoot{display:none!important}}';document.head.append(css);
-let active=false,owner=null,cid=null,section='Отряд',model=null,busy=false,epoch=0,timer=null;
+const css=document.createElement('style');css.textContent='#campaignRoot .panel{margin-bottom:14px}#campaignRoot .campaign-card{padding:14px;margin:10px 0;border:1px solid var(--line);border-radius:9px;background:#fff9ec;overflow-wrap:anywhere}#campaignRoot .campaign-card h3{margin-bottom:6px}#campaignRoot .campaign-hero-summary{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;text-align:left;cursor:pointer;background:transparent;border:0;padding:6px}#campaignRoot .campaign-hero-summary .portrait{width:56px;height:56px;object-fit:cover;border-radius:8px}#campaignRoot .campaign-hero-summary p{margin:2px 0}#campaignRoot .campaign-hero-summary .row{flex:1}#campaignRoot form{display:grid;gap:8px;margin:12px 0}#campaignRoot form button{justify-self:start}#campaignRoot .tabs{flex-wrap:wrap}#campaignRoot .tabs button{flex:0 0 auto}#campaignRoot .tabs button.active{background:var(--accent);color:white}#campaignRoot .campaign-card p{white-space:pre-wrap}#campaignRoot [data-ca]{margin:3px 4px 3px 0}@media print{#campaignRoot{display:none!important}}';document.head.append(css);
+let active=false,owner=null,cid=null,section='Отряд',model=null,busy=false,epoch=0,timer=null,editor=null,publicOpen=new Set();
 const cloud=()=>window.avatarCampaignCloud, ready=()=>active&&owner===profile()?.id&&cloud()?.ready();
 const errorText=err=>{const s=String(err?.message||err);return Object.entries({AUTH_REQUIRED:'Войди в свой аккаунт.',CAMPAIGN_NOT_FOUND:'Кампания не найдена. Проверь код.',ACCESS_DENIED:'Нет доступа.',CAMPAIGN_ARCHIVED:'Кампания архивирована.',INVALID_CHARACTER:'Персонаж недоступен.',CHARACTER_ALREADY_BOUND:'Персонаж уже привязан.',INSUFFICIENT_ITEMS:'Недостаточно предметов для передачи.',TRADE_UNAVAILABLE:'Передача уже обработана.',UNSAVED_SHEETS:'Сначала сохрани изменения в листе.',SHEET_CONFLICT:'Лист изменился на сервере. Сохрани резервную копию и обнови страницу.',INVALID_RECIPIENT:'Получатель недоступен.'}).find(([k])=>s.includes(k))?.[1]||'Не удалось выполнить операцию. Проверь соединение или доступность сетевой версии.';};
 const btn=(label,action,value='')=>'<button type="button" data-ca="'+esc(action)+'" data-v="'+esc(value)+'">'+esc(label)+'</button>';
@@ -14,19 +14,90 @@ const selectField=(name,label,rows)=>'<label>'+label+'<select name="'+name+'" re
 const hidden=(name,value)=>'<input type="hidden" name="'+name+'" value="'+esc(value)+'">';
 const card=html=>'<article class="campaign-card">'+html+'</article>';
 const list=(rows,fn)=>rows?.length?rows.map(fn).join(''):'<p class="muted">Пока пусто.</p>';
-function leave(){active=false;owner=null;cid=null;model=null;epoch++;busy=false;clearInterval(timer);root.hidden=true;app.hidden=false;}
+function leave(){if(editor){clearTimeout(editor.timer);editor=null;window.avatarLinkedHost?.back();}publicOpen.clear();active=false;owner=null;cid=null;model=null;epoch++;busy=false;clearInterval(timer);root.hidden=true;root.innerHTML='';app.hidden=false;}
 const prevNav=roleNav;roleNav=function(){prevNav();const p=profile();if(!p||roleRoot.hidden){leave();return;}if(active&&owner!==p.id)leave();const row=roleRoot.querySelector('.role-tabs');if(!row)return;
  const b=document.createElement('button');b.id='roleCampaigns';b.type='button';b.textContent='Кампании';b.setAttribute('aria-pressed',String(active));b.onclick=enter;
  if(active){row.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false'));const m=roleRoot.querySelector('.master-tabs');if(m)m.hidden=true;app.hidden=true;root.hidden=false;}row.append(b);};
-const prevSwitch=switchMode;switchMode=function(m){leave();return prevSwitch(m);};const prevAuth=renderAuth;renderAuth=function(){leave();return prevAuth();};
+const prevSwitch=switchMode;switchMode=async function(m){if(!(await closeEditor()))return;leave();return prevSwitch(m);};const prevAuth=renderAuth;renderAuth=function(){leave();return prevAuth();};
 new MutationObserver(()=>{if(active&&roleRoot.hidden)leave();}).observe(roleRoot,{attributes:true,attributeFilter:['hidden']});
-function enter(){if(!profile())return;leave();active=true;owner=profile().id;roleNav();if(!ready()){root.innerHTML='<div class="panel"><h2>Кампании</h2><p>Войди в облачный аккаунт для участия в сетевой кампании. Гостевой режим не поддерживается.</p></div>';return;}root.innerHTML='<div class="panel">Загрузка кампаний…</div>';load();timer=setInterval(()=>{if(ready()&&!busy&&!root.contains(document.activeElement)){load(true);cloud().syncSheets().catch(()=>{});}},6000);}
-async function load(silent=false){if(!ready()||busy)return;const seq=++epoch,requestId=cid;busy=true;try{const data=await cloud().call(cid?'view':'list',cid?{id:cid}:{});if(!ready()||seq!==epoch||cid!==requestId)return;const changed=JSON.stringify(model)!==JSON.stringify(data);model=data;if(!silent||changed)paint();}catch(err){if(ready()&&seq===epoch&&!silent){root.innerHTML='<div class="panel"><h2>Кампании</h2><p class="notice">'+esc(errorText(err))+'</p>'+btn('Обновить','refresh')+btn('Мои кампании','back')+'</div>';}}finally{if(seq===epoch)busy=false;}}
+async function enter(){if(!profile()||!(await closeEditor()))return;leave();active=true;owner=profile().id;roleNav();if(!ready()){root.innerHTML='<div class="panel"><h2>Кампании</h2><p>Войди в облачный аккаунт для участия в сетевой кампании. Гостевой режим не поддерживается.</p></div>';return;}root.innerHTML='<div class="panel">Загрузка кампаний…</div>';load();timer=setInterval(()=>{if(ready()&&!busy&&!editor&&!root.contains(document.activeElement)){load(true);cloud().syncSheets().catch(()=>{});}},6000);}
+async function load(silent=false){if(!ready()||busy||editor)return;const seq=++epoch,requestId=cid;busy=true;try{const data=await cloud().call(cid?'view':'list',cid?{id:cid}:{});if(!ready()||seq!==epoch||cid!==requestId)return;const changed=JSON.stringify(model)!==JSON.stringify(data);model=data;if(!silent||changed)paint();}catch(err){if(ready()&&seq===epoch&&!silent){root.innerHTML='<div class="panel"><h2>Кампании</h2><p class="notice">'+esc(errorText(err))+'</p>'+btn('Обновить','refresh')+btn('Мои кампании','back')+'</div>';}}finally{if(seq===epoch)busy=false;}}
 async function mutate(action,args){if(!ready()||busy)return;const seq=++epoch;busy=true;try{const result=await cloud().call(action,cid?{...args,id:cid}:args);if(!ready()||seq!==epoch)return;if(action==='create')cid=result.id;if(action==='join')cid=null;model=null;busy=false;await load();}catch(err){if(ready()&&seq===epoch){notify(errorText(err));busy=false;}}finally{if(seq===epoch)busy=false;}}
-function heroHtml(m,master){const h=m.hero;if(!h?.name)return '<p class="muted">Персонаж ещё не выбран.</p>';let html='<h3>'+esc(h.name)+' · ур. '+esc(h.level)+'</h3><p>HP '+esc(h.hp)+' · '+esc(h.classId)+'</p>';
- if(master||m.self){html+='<p>'+esc(h.xp??0)+' XP · '+esc(h.gold??0)+' монет</p><details class="feature"><summary>Инвентарь</summary>'+list(h.inventory,i=>'<div class="feature"><b>'+esc(i.name)+' ×'+esc(i.qty)+'</b>'+(i.customDefinition?renderGrantedItem(i):i.itemId?renderBookInventoryItem(i):'')+'</div>')+'</details>';
- if(master&&!model.archived)html+=form('reward',hidden('user_id',m.user_id)+'<div class="grid">'+field('xp','Опыт','number','0')+field('gold','Монеты','number','0')+'</div>','Начислить');}
- return html;}
+const cloneHero=x=>JSON.parse(JSON.stringify(x));
+function editableHero(raw){
+ const defaults=fresh();const h={...defaults,...cloneHero(raw)};
+ if(!Object.hasOwn(DATA.classes,h.classId))h.classId='water';
+ for(const k of ['name','nation','mainSub','secondSub','native','combat','style','conditions','age','background','appearance','bio','notes'])h[k]=typeof h[k]==='string'?h[k]:String(defaults[k]??'');
+ for(const k of ['level','hp','resource','hpBonus','resBonus','speed','temp','shorts','deathOk','deathFail','gold','xp'])if(h[k]!==null||!['hp','resource'].includes(k))h[k]=Number.isFinite(Number(h[k]))?Number(h[k]):defaults[k];
+ h.acOverride=h.acOverride===''?'':Number.isFinite(Number(h.acOverride))?Number(h.acOverride):'';
+ h.stats=Object.fromEntries(Object.keys(attrs).map(k=>[k,Number(h.stats?.[k])||defaults.stats[k]]));
+ h.skills=h.skills&&typeof h.skills==='object'&&!Array.isArray(h.skills)?h.skills:{};
+ h.inventory=(Array.isArray(h.inventory)?h.inventory:[]).filter(x=>x&&typeof x==='object').map(x=>({...x,qty:clamp(x.qty,1,999)}));
+ h.custom=(Array.isArray(h.custom)?h.custom:[]).filter(x=>x&&typeof x==='object');
+ h.recordKind='player';return normalize(h);
+}
+function archetypes(h){const all=Object.values(DATA.classes).flatMap(k=>k.subs);return [h.mainSub,h.secondSub].filter(Boolean).map(id=>all.find(x=>x.id===id)?.title).filter(Boolean).join(' / ')||'Не выбран';}
+function heroHtml(m,master){
+ const h=m.hero;if(!h?.id)return '';
+ const full=master||m.self,klass=Object.hasOwn(DATA.classes,h.classId)?h.classId:'water';
+ const heading='<div class="row">'+portraitMarkup({...h,classId:klass})+'<div><h3>'+esc(h.name||'Без имени')+'</h3><p>'+esc(DATA.classes[klass].title)+' · '+esc(h.level)+' ур.</p><small>Архетип: '+esc(archetypes(h))+'</small></div></div>';
+ if(!full)return '<details data-public-hero="'+esc(m.user_id)+'" '+(publicOpen.has(m.user_id)?'open':'')+'><summary class="campaign-hero-summary">'+heading+'</summary><div class="section"><h3>Внешность</h3><p>'+esc(h.appearance||'Внешность не описана.')+'</p></div></details>';
+ let health='—';try{const d=editableHero(h);health=String(d.hp)+' / '+maxhp(d);}catch{}
+ return '<button type="button" class="campaign-hero-summary" data-ca="hero" data-v="'+esc(m.user_id)+'" aria-expanded="'+String(editor?.user===m.user_id)+'">'+heading+'<span class="tag">Хиты: '+esc(health)+'</span><span class="tag">'+(editor?.user===m.user_id?'Свернуть лист ↑':'Открыть лист ↓')+'</span></button>'+(editor?.user===m.user_id?'<div id="campaignEditorSlot"></div>':'')+(master&&!model.archived&&!editor?form('reward',hidden('user_id',m.user_id)+'<div class="grid">'+field('xp','Опыт','number','0')+field('gold','Монеты','number','0')+'</div>','Начислить'):'');
+}
+const baseSave=save,baseRender=render;
+const dirtyEditor=d=>!!d&&d.version!==d.saved;
+function status(text){const el=$('campaignSheetStatus');if(el)el.textContent=text;}
+function markEditor(){const d=editor;if(!d||d.readonly)return false;d.version++;status('Есть несохранённые изменения');clearTimeout(d.timer);d.timer=setTimeout(()=>flushEditor(),650);return true;}
+save=function(){return editor?markEditor():baseSave();};
+render=function(){if(editor&&ready())return renderEditor();return baseRender();};
+async function flushEditor(){
+ const d=editor;if(!d||d.readonly)return true;
+ clearTimeout(d.timer);
+ if(d.writing){const ok=await d.writing;if(!ok||editor!==d)return ok;}
+ if(!dirtyEditor(d))return true;
+ if(!ready()||editor!==d)return false;
+ const version=d.version,replacement=cloneHero(d.draft);
+ status('Сохранение…');
+ d.writing=(async()=>{try{
+  const result=await cloud().call('sheet_update',{id:d.campaign,user_id:d.user,expected:d.base,replacement});
+  d.base=cloneHero(result);d.saved=version;
+  if(editor===d)status(dirtyEditor(d)?'Есть несохранённые изменения':'Сохранено в листе персонажа');
+  return true;
+ }catch(err){if(editor===d)status(errorText(err));return false;}})();
+ const ok=await d.writing;d.writing=null;
+ if(ok&&editor===d&&dirtyEditor(d))return flushEditor();
+ return ok;
+}
+window.avatarCampaignEditor={hero:()=>editor&&ready()?editor.draft:null,flush:flushEditor};
+window.addEventListener('beforeunload',ev=>{if(dirtyEditor(editor)){ev.preventDefault();ev.returnValue='';}});
+async function closeEditor(discard=false){
+ const d=editor;if(!d)return true;
+ if(discard&&d.writing)await d.writing;
+ if(!discard&&!(await flushEditor())){notify('Не удалось сохранить лист. Экспортируй JSON или повтори сохранение.');return false;}
+ if(editor!==d)return false;
+ clearTimeout(d.timer);editor=null;window.avatarLinkedHost?.back();
+ tab=d.previousTab;rollText=d.previousRoll;app.innerHTML='';baseRender();
+ if(ready()){paint();cloud().syncSheets().catch(()=>{});}return true;
+}
+async function openEditor(user){
+ if(editor?.user===user){if(await closeEditor())load();return;}
+ if(!(await closeEditor())||busy||!ready())return;
+ const m=model?.members?.find(x=>x.user_id===user&&x.character_id&&(model.master||x.self));if(!m)return;
+ const request=++epoch;busy=true;
+ try{
+  const raw=await cloud().call('sheet_read',{id:cid,user_id:user});
+  if(!ready()||request!==epoch)return;
+  editor={campaign:cid,user,base:cloneHero(raw),draft:editableHero(raw),readonly:!!model.archived,version:0,saved:0,writing:null,timer:null,previousTab:tab,previousRoll:rollText};
+  tab='main';rollText='';app.innerHTML='';paint();
+ }catch(err){notify(errorText(err));}finally{if(request===epoch)busy=false;}
+}
+function renderEditor(){
+ const d=editor,slot=$('campaignEditorSlot');if(!d||!slot)return;
+ slot.innerHTML='<div class="section"><div class="row between"><small id="campaignSheetStatus" role="status">'+(d.readonly?'Архив · только просмотр':dirtyEditor(d)?'Есть несохранённые изменения':'Сохранено в листе персонажа')+'</small><div class="row">'+(d.readonly?'':btn('Сохранить','sheet-save')+btn('Отменить несохранённое','sheet-discard'))+btn('Свернуть','hero',d.user)+'</div></div><section id="sheet" class="panel">'+sheet(d.draft)+'</section></div>';
+ const area=$('sheet');area.querySelector('button[data-action="delete"]')?.remove();bindSheet();
+ if(d.readonly)area.querySelectorAll('input,textarea,select,button').forEach(el=>{if(el.matches('button[data-action="tab"],button[data-action="export"],button[data-action="print"],button[data-cp-choose]'))return;el.disabled=true;});
+}
 function paint(){if(!model||!ready())return;if(!cid){root.innerHTML='<div class="panel"><div class="row between"><h2>Мои кампании</h2>'+btn('Обновить','refresh')+'</div>'+list(model,m=>card('<h3>'+esc(m.name)+'</h3><p>'+esc(m.description)+'</p><small>'+(m.role==='master'?'Мастер':'Игрок')+' · '+(m.status==='pending'?'Ожидает подтверждения':m.archived?'Архив':'Активна')+'</small><div>'+(m.status==='approved'?btn('Открыть','open',m.id):'')+'</div>'))+'</div><div class="panel"><h2>Создать кампанию</h2>'+form('create',field('name','Название')+area('description','Описание'),'Создать')+'</div><div class="panel"><h2>Присоединиться</h2>'+form('join',field('code','Код приглашения'),'Отправить заявку')+'</div>';return;}
  const m=model,party=m.members.filter(x=>x.status==='approved'),self=party.find(x=>x.self);let body='';
  if(section==='Отряд'){const heroesInParty=party.filter(p=>p.character_id&&p.hero?.id);body=heroesInParty.length?list(heroesInParty,p=>card('<small>'+esc(p.label)+'</small>'+heroHtml(p,m.master))):'<p class="muted">В отряде пока нет игровых персонажей.</p>';if(!m.master&&!self?.character_id&&!m.archived){const heroes=(profile()?.chars||[]).filter(c=>!c.recordKind||c.recordKind==='player');body+=heroes.length?form('bind',selectField('character_id','Твой персонаж',heroes.map(h=>[h.id,h.name])),'Привязать персонажа'):'<p>Сначала создай персонажа в режиме «Игрок».</p>';}}
@@ -34,8 +105,9 @@ function paint(){if(!model||!ready())return;if(!cid){root.innerHTML='<div class=
  else if(section==='Настройки'){body=m.master?'<p>Код приглашения: <b>'+esc(m.code)+'</b></p>'+btn('Скопировать код','copy',m.code)+btn(m.archived?'Восстановить':'Архивировать','archive')+'<h3>Заявки</h3>'+list(m.members.filter(p=>p.status==='pending'),p=>card(esc(p.label)+' '+btn('Принять','approve',p.user_id)+btn('Отклонить','deny',p.user_id))):'<p>Ты участвуешь как игрок.</p>';}
  else if(section==='История'){body=list(m.history,r=>card('<small>'+esc(new Date(r.created_at).toLocaleString('ru'))+'</small><p>'+esc(r.message)+'</p>'));}
  else{const kind=({Задания:'quests',Журнал:'sessions',NPC:'npcs',Заметки:'notes',Сражения:'encounters'})[section];body=(!m.archived&&(m.master||kind==='notes')?form('record',hidden('kind',kind)+field('name','Название')+area('description','Описание')+selectField('visibility','Видимость',[['public','Для отряда'],['private','Личная / скрытая']]),'Добавить'):'')+list(m.records.filter(r=>r.kind===kind),r=>card('<h3>'+esc(r.name)+'</h3><p>'+esc(r.description)+'</p><small>'+(r.visibility==='private'?'Скрыто':'Общее')+' · '+(r.status==='done'?'Завершено':'В процессе')+'</small><div>'+(!m.archived&&r.author===owner&&r.status!=='done'&&['quests','sessions','encounters'].includes(kind)?btn('Завершить','finish',r.id):'')+'</div>'));}
- root.innerHTML='<div class="panel"><div class="row between">'+btn('← Мои кампании','back')+btn('Обновить','refresh')+'</div><h2>'+esc(m.name)+'</h2><p>'+esc(m.description)+'</p><small>'+(m.master?'Мастер':'Игрок')+' · '+(m.archived?'Архив':'Активная кампания')+'</small><nav class="tabs">'+['Отряд','Обмен','Задания','Журнал','NPC','Заметки','Сражения','История','Настройки'].map(s=>'<button type="button" data-ca="tab" data-v="'+s+'" class="'+(section===s?'active':'')+'">'+s+'</button>').join('')+'</nav><h2>'+section+'</h2>'+body+'</div>';}
-root.addEventListener('submit',ev=>{const f=ev.target.closest('[data-cf]');if(!f)return;ev.preventDefault();if(busy)return;mutate(f.dataset.cf,Object.fromEntries(new FormData(f)));});
-root.addEventListener('click',ev=>{const b=ev.target.closest('[data-ca]');if(!b)return;const a=b.dataset.ca,v=b.dataset.v;if(a==='copy'){navigator.clipboard.writeText(v).then(()=>notify('Код скопирован')).catch(()=>notify('Не удалось скопировать'));return;}if(busy)return;if(a==='tab'){section=v;paint();return;}if(a==='open'||a==='back'){cid=a==='open'?v:null;section='Отряд';model=null;load();return;}if(a==='refresh'){load();cloud()?.syncSheets().catch(()=>{});return;}if(a==='archive'){if(confirm('Изменить статус кампании?'))mutate(a,{});return;}if(['approve','deny'].includes(a))mutate(a,{user_id:v});if(['accept','cancel'].includes(a))mutate(a,{trade_id:v});if(a==='finish')mutate(a,{record_id:v});});
+ root.innerHTML='<div class="panel"><div class="row between">'+btn('← Мои кампании','back')+btn('Обновить','refresh')+'</div><h2>'+esc(m.name)+'</h2><p>'+esc(m.description)+'</p><small>'+(m.master?'Мастер':'Игрок')+' · '+(m.archived?'Архив':'Активная кампания')+'</small><nav class="tabs">'+['Отряд','Обмен','Задания','Журнал','NPC','Заметки','Сражения','История','Настройки'].map(s=>'<button type="button" data-ca="tab" data-v="'+s+'" class="'+(section===s?'active':'')+'">'+s+'</button>').join('')+'</nav><h2>'+section+'</h2>'+body+'</div>';if(editor)renderEditor();}
+root.addEventListener('submit',ev=>{const f=ev.target.closest('[data-cf]');if(!f)return;ev.preventDefault();if(busy||editor)return;mutate(f.dataset.cf,Object.fromEntries(new FormData(f)));});
+root.addEventListener('toggle',ev=>{const d=ev.target;if(d.matches?.('[data-public-hero]')){if(d.open)publicOpen.add(d.dataset.publicHero);else publicOpen.delete(d.dataset.publicHero);}},true);
+root.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ca]');if(!b)return;const a=b.dataset.ca,v=b.dataset.v;if(a==='hero'){if(!busy)await openEditor(v);return;}if(a==='sheet-save'){await flushEditor();return;}if(a==='sheet-discard'){if(confirm('Отменить только несохранённые изменения?')){await closeEditor(true);load();}return;}if(editor&&!(await closeEditor()))return;if(a==='copy'){navigator.clipboard.writeText(v).then(()=>notify('Код скопирован')).catch(()=>notify('Не удалось скопировать'));return;}if(busy)return;if(a==='tab'){section=v;paint();return;}if(a==='open'||a==='back'){cid=a==='open'?v:null;section='Отряд';model=null;load();return;}if(a==='refresh'){load();cloud()?.syncSheets().catch(()=>{});return;}if(a==='archive'){if(confirm('Изменить статус кампании?'))mutate(a,{});return;}if(['approve','deny'].includes(a))mutate(a,{user_id:v});if(['accept','cancel'].includes(a))mutate(a,{trade_id:v});if(a==='finish')mutate(a,{record_id:v});});
 if(profile()&&!roleRoot.hidden)roleNav();
 })();
