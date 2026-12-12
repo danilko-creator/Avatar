@@ -1,0 +1,123 @@
+'use strict';
+// The legacy local mode remains available until the backend is configured.
+(() => {
+  const cfg = window.AVATAR_CLOUD || {};
+  if (!cfg.url || !cfg.publishableKey) { render(); return; }
+  const legacy = db;
+  db = {profiles:[],active:null};
+  let client, accountId = null, pending = null, timerId, writing = null, dirty = false, loading = false, recovery = false;
+  const originalRender = render, originalNotify = notify;
+  const notice = $('accountNotice');
+  const setStatus = (message) => { const el = $('saveState'); if(el) el.textContent=message; };
+  const waitScreen = (message) => { $('account').innerHTML=''; $('app').innerHTML='<div class="panel auth"><p>'+esc(message)+'</p></div>'; };
+  const redirect = () => location.origin+location.pathname.replace(/index\.html$/,'');
+  const fail = (message) => { dirty=true; setStatus('Не сохранено в облаке'); originalNotify(message); };
+  const snapshot = () => { const p=profile(); return p&&p.id===accountId ? {owner:accountId,characters:JSON.parse(JSON.stringify(p.chars))} : null; };
+  async function flush(){
+    clearTimeout(timerId);
+    if(writing){await writing; if(pending) return flush(); return !dirty;}
+    if(!pending) return !dirty;
+    const row=pending; pending=null;
+    if(row.owner!==accountId)return false;
+    writing=(async()=>{
+      try{
+        const {error}=await client.from('avatar_character_sheets').upsert(row,{onConflict:'owner'});
+        if(error) throw error;
+        dirty=!!pending;setStatus(dirty?'Сохранение…':'Сохранено в облаке');
+      }catch(e){if(accountId===row.owner&&!pending)pending=row;fail('Не удалось сохранить персонажей. Повтори сохранение или скачай JSON.');}
+    })();
+    await writing;writing=null;
+    if(pending&&!dirty)return flush();
+    return !dirty;
+  }
+  save = function(){
+    const row=snapshot(); if(!row)return false;
+    pending=row;dirty=true;setStatus('Сохранение…');clearTimeout(timerId);timerId=setTimeout(()=>flush(),650);return true;
+  };
+  render = function(){
+    originalRender();
+    if(profile()){setStatus(dirty?'Есть несохранённые изменения':'Сохранено в облаке');
+      const side=$('saveState');if(side&&!$('cloudRetry')){const b=document.createElement('button');b.id='cloudRetry';b.textContent='Сохранить в облако';b.style.cssText='width:100%;margin-top:8px';b.onclick=async()=>{save();if(await flush())originalNotify('Сохранено в облаке')};side.after(b);}
+    }
+  };
+  renderAuth = function(){
+    $('account').innerHTML='';
+    const mode=recovery?'recovery':authMode;
+    const title=mode==='register'?'Регистрация':mode==='reset'?'Восстановление пароля':mode==='recovery'?'Новый пароль':'Вход в аккаунт';
+    const register=mode==='register', reset=mode==='reset', recover=mode==='recovery';
+    $('app').innerHTML='<div class="panel auth"><div class="eyebrow">Личный кабинет</div><h2>'+title+'</h2><p class="muted">Персонажи сохраняются в твоём аккаунте.</p>'+
+      (recover?'':'<div class="tabs"><button type="button" id="cloudLogin">Вход</button><button type="button" id="cloudRegister">Регистрация</button></div>')+
+      '<form id="cloudForm" class="stack">'+
+      (register?'<label>Имя игрока<input id="cloudName" maxlength="60" required autocomplete="nickname"></label>':'')+
+      (recover?'':'<label>Электронная почта<input id="cloudEmail" type="email" required autocomplete="email" maxlength="254"></label>')+
+      (reset?'':'<label>Пароль<input id="cloudPassword" type="password" required '+(register||recover?'minlength="8" autocomplete="new-password"':'autocomplete="current-password"')+'></label>')+
+      '<button class="primary" type="submit">'+(register?'Создать аккаунт':reset?'Отправить письмо':recover?'Сохранить пароль':'Войти')+'</button></form>'+
+      (recover?'':'<button id="cloudReset" style="width:100%;margin-top:12px">Забыли пароль?</button>')+
+      '<p id="cloudMessage" class="mini" role="status"></p></div>';
+    if(!recover){$('cloudLogin').onclick=()=>{authMode='login';renderAuth()};$('cloudRegister').onclick=()=>{authMode='register';renderAuth()};$('cloudReset').onclick=()=>{authMode='reset';renderAuth()};}
+    const form=$('cloudForm');form.onsubmit=async e=>{
+      e.preventDefault();const submit=form.querySelector('button');submit.disabled=true;const message=$('cloudMessage');
+      const email=$('cloudEmail')?.value.trim(),password=$('cloudPassword')?.value;
+      try{
+        let result;
+        if(register)result=await client.auth.signUp({email,password,options:{data:{name:$('cloudName').value.trim()},emailRedirectTo:redirect()}});
+        else if(reset)result=await client.auth.resetPasswordForEmail(email,{redirectTo:redirect()});
+        else if(recover)result=await client.auth.updateUser({password});
+        else result=await client.auth.signInWithPassword({email,password});
+        if(result.error)throw result.error;
+        if(recover){recovery=false;await openSession((await client.auth.getSession()).data.session);}
+        else if(register&&!result.data.session)message.textContent='Если регистрация доступна, на почту придёт письмо с подтверждением.';
+        else if(reset)message.textContent='Если аккаунт существует, на почту придёт ссылка восстановления.';
+        else if(result.data.session)await openSession(result.data.session);
+      }catch(e){message.textContent='Не удалось выполнить запрос: '+(e.message||'проверь подключение и данные');}finally{submit.disabled=false;}
+    };
+  };
+  async function openSession(session){
+    if(recovery||loading||!session?.user||accountId===session.user.id)return;
+    loading=true;waitScreen('Загрузка персонажей…');
+    try{
+      const u=session.user;const {data,error}=await client.from('avatar_character_sheets').select('characters').eq('owner',u.id).maybeSingle();
+      if(error)throw error;
+      const live=(await client.auth.getSession()).data.session;
+      if(!live||live.user.id!==u.id)return;
+      accountId=u.id;db={profiles:[{id:u.id,name:String(u.user_metadata?.name||u.email||'Игрок'),chars:Array.isArray(data?.characters)?data.characters:[]}],active:u.id};
+      selected=db.profiles[0].chars[0]?.id??null;tab='main';dirty=false;pending=null;render();
+      if(legacy.profiles.some(p=>p.chars?.length)){
+        const side=$('saveState');const b=document.createElement('button');b.textContent='Перенести локальных героев';b.style.cssText='width:100%;margin-top:8px';b.onclick=()=>{
+          const candidates=legacy.profiles.filter(p=>!p.demo&&p.chars?.length);
+          if(!candidates.length)return originalNotify('Нет локальных персонажей для переноса.');
+          const list=candidates.map((p,i)=>(i+1)+'. '+p.name+' ('+p.chars.length+')').join('\n');
+          const choice=prompt('Выбери номер своего старого профиля. Герои будут скопированы в текущий аккаунт.\n'+list);
+          const p=candidates[Number(choice)-1];if(!p)return;
+          if(!confirm('Скопировать персонажей профиля «'+p.name+'» в этот аккаунт?'))return;
+          const dest=profile();for(const x of p.chars)if(!dest.chars.some(c=>c.id===x.id))dest.chars.push(normalize(JSON.parse(JSON.stringify(x))));
+          selected=dest.chars[0]?.id??null;commit();originalNotify('Герои скопированы; проверь статус сохранения.');
+        };side?.after(b);
+      }
+    }catch(e){waitScreen('Не удалось загрузить персонажей. Обнови страницу.');originalNotify('Ошибка загрузки облачного аккаунта.');}finally{loading=false;}
+  }
+  function clearAccount(){clearTimeout(timerId);pending=null;dirty=false;accountId=null;db={profiles:[],active:null};selected=null;rollText='';authMode='login';renderAuth();}
+  document.addEventListener('click',async e=>{
+    const b=e.target.closest('button[data-action="logout"]');if(!b)return;
+    e.preventDefault();e.stopImmediatePropagation();b.disabled=true;
+    if(!(await flush())){b.disabled=false;return originalNotify('Сначала сохрани изменения или экспортируй JSON.');}
+    const {error}=await client.auth.signOut();if(error){b.disabled=false;return originalNotify('Не удалось выйти из аккаунта.');}clearAccount();
+  },true);
+  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('online',()=>{if(pending)flush()});
+  notice.innerHTML='<b>Облачный личный кабинет.</b> Вход по почте; персонажи сохраняются в аккаунте. Для резервной копии доступен JSON.';
+  waitScreen('Подключение к аккаунту…');
+  const sdk=document.createElement('script');sdk.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+  sdk.onerror=()=>waitScreen('Не удалось подключиться к сервису аккаунтов. Обнови страницу.');
+  sdk.onload=()=>{
+    try{
+      client=window.supabase.createClient(cfg.url,cfg.publishableKey);
+      client.auth.onAuthStateChange((event,session)=>{
+        if(event==='PASSWORD_RECOVERY'){recovery=true;renderAuth();return;}
+        if(event==='SIGNED_OUT'){clearAccount();return;}
+        if(event==='INITIAL_SESSION'||event==='SIGNED_IN')setTimeout(()=>{if(session)openSession(session);else if(!recovery&&!accountId){authMode='login';renderAuth()}},0);
+      });
+    }catch(e){waitScreen('Ошибка настройки сервиса аккаунтов.');}
+  };
+  document.head.append(sdk);
+})();
