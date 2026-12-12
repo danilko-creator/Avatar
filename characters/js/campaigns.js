@@ -54,20 +54,23 @@ render=function(){if(editor&&ready())return renderEditor();return baseRender();}
 async function flushEditor(){
  const d=editor;if(!d||d.readonly)return true;
  clearTimeout(d.timer);
- if(d.writing){const ok=await d.writing;if(!ok||editor!==d)return ok;}
+ if(d.writing)return d.writing;
  if(!dirtyEditor(d))return true;
  if(!ready()||editor!==d)return false;
- const version=d.version,replacement=cloneHero(d.draft);
- status('Сохранение…');
- d.writing=(async()=>{try{
-  const result=await cloud().call('sheet_update',{id:d.campaign,user_id:d.user,expected:d.base,replacement});
-  d.base=cloneHero(result);d.saved=version;
-  if(editor===d)status(dirtyEditor(d)?'Есть несохранённые изменения':'Сохранено в листе персонажа');
-  return true;
- }catch(err){if(editor===d)status(errorText(err));return false;}})();
- const ok=await d.writing;d.writing=null;
- if(ok&&editor===d&&dirtyEditor(d))return flushEditor();
- return ok;
+ const task=(async()=>{
+  while(editor===d&&dirtyEditor(d)){
+   const version=d.version,replacement=cloneHero(d.draft);
+   status('Сохранение…');
+   try{
+    const result=await cloud().call('sheet_update',{id:d.campaign,user_id:d.user,expected:d.base,replacement});
+    d.base=cloneHero(result);d.saved=version;
+    if(editor===d)status(dirtyEditor(d)?'Есть несохранённые изменения':'Сохранено в листе персонажа');
+   }catch(err){if(editor===d)status(errorText(err));return false;}
+  }
+  return !dirtyEditor(d);
+ })();
+ d.writing=task;
+ try{return await task;}finally{if(d.writing===task)d.writing=null;}
 }
 window.avatarCampaignEditor={hero:()=>editor&&ready()?editor.draft:null,flush:flushEditor};
 window.addEventListener('beforeunload',ev=>{if(dirtyEditor(editor)){ev.preventDefault();ev.returnValue='';}});
@@ -78,7 +81,7 @@ async function closeEditor(discard=false){
  if(editor!==d)return false;
  clearTimeout(d.timer);editor=null;window.avatarLinkedHost?.back();
  tab=d.previousTab;rollText=d.previousRoll;app.innerHTML='';baseRender();
- if(ready()){paint();cloud().syncSheets().catch(()=>{});}return true;
+ if(ready()){paint();try{await cloud().syncSheets();}catch{}}return true;
 }
 async function openEditor(user){
  if(editor?.user===user){if(await closeEditor())load();return;}
