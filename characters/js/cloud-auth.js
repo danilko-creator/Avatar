@@ -73,7 +73,7 @@
           const choice=prompt('Выбери номер своего старого профиля. Герои будут скопированы в текущий аккаунт.\n'+list);
           const p=candidates[Number(choice)-1];if(!p)return;
           if(!confirm('Скопировать персонажей профиля «'+p.name+'» в этот аккаунт?'))return;
-          const dest=profile();for(const x of p.chars)if(!dest.chars.some(c=>c.id===x.id))dest.chars.push(x.recordKind==='simple'?normalizeNpc(JSON.parse(JSON.stringify(x))):normalize(JSON.parse(JSON.stringify(x))));
+          const dest=profile();for(const x of p.chars)if(!dest.chars.some(c=>c.id===x.id))dest.chars.push(x.recordKind==='simple'?normalizeNpc(JSON.parse(JSON.stringify(x))):['creatures','items','encounters'].includes(x.recordKind)?normalizeWorkshopRecord(x.recordKind,JSON.parse(JSON.stringify(x))):normalize(JSON.parse(JSON.stringify(x))));
           selected=dest.chars[0]?.id??null;commit();originalNotify('Герои скопированы; проверь статус сохранения.');
         };side?.after(b);
       }
