@@ -49,7 +49,8 @@ const fingerprint=c=>JSON.stringify([c.id,c.classId,c.level,c.mainSub,c.secondSu
 function attach(){const h=getHero();if(!h){close(false);return;}try{const bridge=frame.contentWindow.avatarLinkedCalculator;if(!bridge)throw Error('calculator');linkedBaseline=fingerprint(h);bridge.attach(h);message.textContent='Связан: '+h.name+' · '+h.level+' ур. · сохранение в листе';}catch{message.textContent='Не удалось загрузить калькулятор. Закрой его и попробуй снова.';}}
 window.avatarLinkedHost={
   getHero,
-  combatContext:()=>window.avatarCampaignCombat?.context?.(),
+  open,
+  combatContext:()=>{const c=window.avatarCampaignCombat?.context?.();return c?.linked?c:null;},
   propose(info){const c=current();if(!c||!window.avatarCampaignCombat?.context?.()?.unit)return false;if(linkedBaseline!==fingerprint(normalize(c))){if(message)message.textContent='Лист изменился. Обнови калькулятор из листа.';return false;}return window.avatarCampaignCombat.draft(info);},
   commit(id,patch){const c=current();if(!c||c.id!==id||!patch||patch.calcState?.classId!==c.classId)return false;if(campaignMode()&&linkedBaseline!==fingerprint(normalize(c))){if(message)message.textContent='Лист изменился. Нажми «Обновить из листа», чтобы продолжить.';return false;}
     c.resource=clamp(patch.resource,0,maxres(c));c.shorts=clamp(patch.shorts,0,2);c.calcState=clone(patch.calcState);
