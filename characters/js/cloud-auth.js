@@ -24,7 +24,7 @@
     return {characters:data,count};
   }
   db = {profiles:[],active:null};
-  let client, accountId = null, pending = null, timerId, writing = null, dirty = false, loading = false, recovery = false;
+  let client, accountId = null, pending = null, timerId, writing = null, dirty = false, loading = false, recovery = false, baseSheets = [], refreshing = false;
   const originalRender = render, originalNotify = notify;
   const notice = $('accountNotice');
   const setStatus = (message) => { const el = $('saveState'); if(el) el.textContent=message; };
@@ -40,10 +40,10 @@
     if(row.owner!==accountId)return false;
     writing=(async()=>{
       try{
-        const {error}=await client.from('avatar_character_sheets').upsert(row,{onConflict:'owner'});
+        const {data,error}=await client.rpc('avatar_save_sheets',{expected:baseSheets,replacement:row.characters});
         if(error) throw error;
-        if(accountId!==row.owner)return;dirty=!!pending;setStatus(dirty?'Сохранение…':'Сохранено в облаке');
-      }catch(e){if(accountId!==row.owner)return;if(!pending)pending=row;fail('Не удалось сохранить персонажей. Повтори сохранение или скачай JSON.');}
+        if(accountId!==row.owner)return;baseSheets=JSON.parse(JSON.stringify(data));dirty=!!pending;setStatus(dirty?'Сохранение…':'Сохранено в облаке');
+      }catch(e){if(accountId!==row.owner)return;if(!pending)pending=row;fail(String(e.message).includes('SHEET_CONFLICT')?'Данные изменились на сервере. Скачай JSON несохранённых изменений и перезагрузи страницу.':'Не удалось сохранить персонажей. Повтори сохранение или скачай JSON.');}
     })();
     await writing;writing=null;
     if(pending&&!dirty)return flush();
@@ -65,7 +65,7 @@
     }
     if(profile()){notice.innerHTML='<b>Облачный личный кабинет.</b> Персонажи сохраняются в аккаунте.';setStatus(dirty?'Есть несохранённые изменения':'Сохранено в облаке');
       const side=$('saveState');if(side&&!$('cloudRetry')){const b=document.createElement('button');b.id='cloudRetry';b.textContent='Сохранить в облако';b.style.cssText='width:100%;margin-top:8px';b.onclick=async()=>{save();if(await flush())originalNotify('Сохранено в облаке')};side.after(b);}
-      if(legacy.profiles.some(p=>!p.demo&&p.chars?.length)&&!$('legacyTransfer')){
+      if($('saveState')&&legacy.profiles.some(p=>!p.demo&&p.chars?.length)&&!$('legacyTransfer')){
         const side=$('saveState');const b=document.createElement('button');b.id='legacyTransfer';b.textContent='Перенести локальных героев';b.style.cssText='width:100%;margin-top:8px';b.onclick=()=>{
           const candidates=legacy.profiles.filter(p=>!p.demo&&p.chars?.length);
           if(!candidates.length)return originalNotify('Нет локальных персонажей для переноса.');
@@ -128,18 +128,46 @@
       if(claimed)chars=claimed.characters;
       const stillLive=(await client.auth.getSession()).data.session;
       if(!stillLive||stillLive.user.id!==u.id)return;
-      accountId=u.id;db={profiles:[{id:u.id,name:String(u.user_metadata?.name||u.email||'Игрок'),chars}],active:u.id};
+      baseSheets=JSON.parse(JSON.stringify(chars));accountId=u.id;db={profiles:[{id:u.id,name:String(u.user_metadata?.name||u.email||'Игрок'),chars}],active:u.id};
       selected=db.profiles[0].chars[0]?.id??null;tab='main';dirty=false;pending=null;render();
       if(claimed)originalNotify('Гостевые персонажи перенесены в аккаунт: '+claimed.count);
     }catch(e){waitScreen('Не удалось загрузить или перенести персонажей. Гостевые данные сохранены в браузере.');const b=document.createElement('button');b.textContent='Повторить';b.onclick=()=>location.reload();$('app').querySelector('.panel').append(b);originalNotify('Ошибка облачного аккаунта.');}finally{loading=false;}
   }
-  function clearAccount(){recovery=false;clearTimeout(timerId);pending=null;dirty=false;accountId=null;db={profiles:[],active:null};selected=null;rollText='';authMode='login';renderAuth();}
+  function clearAccount(){recovery=false;clearTimeout(timerId);pending=null;dirty=false;baseSheets=[];accountId=null;db={profiles:[],active:null};selected=null;rollText='';authMode='login';renderAuth();}
   document.addEventListener('click',async e=>{
     const b=e.target.closest('button[data-action="logout"]');if(!b)return;
     e.preventDefault();e.stopImmediatePropagation();b.disabled=true;
     if(!(await flush())){b.disabled=false;return originalNotify('Сначала сохрани изменения или экспортируй JSON.');}
     const {error}=await client.auth.signOut();if(error){b.disabled=false;return originalNotify('Не удалось выйти из аккаунта.');}clearAccount();
   },true);
+
+  window.avatarCampaignCloud={
+    ready:()=>!!accountId&&profile()?.id===accountId&&!recovery,
+    async syncSheets(){
+      const owner=accountId;if(!owner||refreshing||dirty||pending||writing)return false;
+      refreshing=true;
+      try{
+        const {data,error}=await client.from('avatar_character_sheets').select('characters').eq('owner',owner).maybeSingle();
+        if(error)throw error;
+        if(owner!==accountId||dirty||pending||writing||profile()?.id!==owner)return false;
+        const remote=data?.characters||[];
+        if(JSON.stringify(remote)===JSON.stringify(baseSheets))return true;
+        baseSheets=JSON.parse(JSON.stringify(remote));profile().chars=JSON.parse(JSON.stringify(remote));render();return true;
+      }finally{refreshing=false;}
+    },
+    async call(action,args={}){
+      const owner=accountId;if(!this.ready())throw Error('AUTH_REQUIRED');
+      if(action!=='list'&&action!=='view'){
+        if(!(await flush()))throw Error('UNSAVED_SHEETS');
+        if(owner!==accountId)throw Error('AUTH_REQUIRED');
+      }
+      const {data,error}=await client.rpc('avatar_campaign',{action,args});
+      if(error)throw error;
+      if(owner!==accountId)throw Error('AUTH_REQUIRED');
+      if(action!=='list'&&action!=='view')await this.syncSheets().catch(()=>false);
+      return data;
+    }
+  };
   window.addEventListener('beforeunload',e=>{if(dirty||guestStorageError){e.preventDefault();e.returnValue='';}});
   window.addEventListener('online',()=>{if(pending)flush()});
   document.querySelector('.site-back')?.addEventListener('click',async e=>{if(!dirty)return;e.preventDefault();const href=e.currentTarget.href;if(await flush())location.href=href;else originalNotify('Не удалось сохранить изменения. Скачай JSON перед выходом.');});
