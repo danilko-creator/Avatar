@@ -68,6 +68,31 @@ begin
  if u->>'hp'<>'3' or u?'name' or not exists(select 1 from jsonb_array_elements(v->'npcs')j where j#>>'{health,hp}'='3' and not(j?'name')) then raise exception 'Simple NPC disclosure sync failed';end if;
  perform set_config('request.jwt.claim.sub',gm::text,true);
  b:=public.avatar_campaign('view',jsonb_build_object('id',cid))->'battle';
+ -- Old unlinked combat units may be explicitly linked, but a canonical NPC cannot be duplicated.
+ perform public.avatar_campaign('battle_add',jsonb_build_object('id',cid,'battle_id',bid,'revision',b->'revision','unit',jsonb_build_object('name','Legacy copy','maxHp',9)));
+ b:=public.avatar_campaign('view',jsonb_build_object('id',cid))->'battle';
+ select j into u from jsonb_array_elements(b->'units')j where j->>'name'='Legacy copy';
+ rejected:=false;
+ begin perform public.avatar_campaign('battle_link_npc',jsonb_build_object('id',cid,'battle_id',bid,'revision',b->'revision','unit_id',u->>'id','npc_id','npc-a'));exception when others then if sqlerrm='NPC_ALREADY_IN_BATTLE' then rejected:=true;else raise;end if;end;
+ if not rejected then raise exception 'Duplicate canonical NPC allowed';end if;
+ perform public.avatar_campaign('battle_remove',jsonb_build_object('id',cid,'battle_id',bid,'revision',b->'revision','unit_id',guard));
+ b:=public.avatar_campaign('view',jsonb_build_object('id',cid))->'battle';
+ perform public.avatar_campaign('battle_link_npc',jsonb_build_object('id',cid,'battle_id',bid,'revision',b->'revision','unit_id',u->>'id','npc_id','npc-b'));
+ b:=public.avatar_campaign('view',jsonb_build_object('id',cid))->'battle';
+ select j into u from jsonb_array_elements(b->'units')j where j->>'npc_id'='npc-b';
+ if u->>'hp'<>'3' then raise exception 'Manual legacy linkage failed';end if;
+ -- A previously hidden NPC card may publish exactly one selected fact from battle.
+ perform public.avatar_campaign('npc_config',cfg||'{"visible":false,"fields":["name","health"]}');
+ b:=public.avatar_campaign('view',jsonb_build_object('id',cid))->'battle';
+ select j into u from jsonb_array_elements(b->'units')j where j->>'id'=enemy;
+ if jsonb_array_length(u->'facts')<>2 then raise exception 'Master lost hidden facts';end if;
+ perform public.avatar_campaign('battle_update',jsonb_build_object('id',cid,'battle_id',bid,'revision',b->'revision','unit_id',enemy,'npc_version',u->>'npc_version','patch','{"revealed":[],"factVisibility":[false,true]}'::jsonb));
+ perform set_config('request.jwt.claim.sub',p::text,true);
+ v:=public.avatar_campaign('view',jsonb_build_object('id',cid));select j into u from jsonb_array_elements(v->'battle'->'units')j where j->>'id'=enemy;
+ if u?'name' or u?'hp' or jsonb_array_length(u->'facts')<>1 or u->'facts'->0->>'text'<>'SECRET_FACT' then raise exception 'Individual fact disclosure failed';end if;
+ if not exists(select 1 from jsonb_array_elements(v->'npcs')j where j->'facts'->0->>'text'='SECRET_FACT' and not(j?'name')) then raise exception 'Fact disclosure did not sync to NPC tab';end if;
+ perform set_config('request.jwt.claim.sub',gm::text,true);
+ b:=public.avatar_campaign('view',jsonb_build_object('id',cid))->'battle';
  perform public.avatar_campaign('battle_finish',jsonb_build_object('id',cid,'battle_id',bid,'revision',b->'revision'));
  select characters into sheets from public.avatar_character_sheets where owner=gm;
  if sheets#>>'{0,hp}'<>'9' or sheets#>>'{1,hp}'<>'3' then raise exception 'Final NPC stats lost';end if;
