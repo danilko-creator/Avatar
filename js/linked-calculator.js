@@ -67,6 +67,7 @@ if(linkedFrame)(()=>{
 })();
 
 if(campaignCalcFrame){
+  showView('calc');
   document.querySelector('main > header').hidden=true;
   document.querySelector('main > footer').hidden=true;
   document.querySelector('.appnav').hidden=true;
