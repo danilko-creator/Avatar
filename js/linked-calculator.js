@@ -65,3 +65,11 @@ if(linkedFrame)(()=>{
   document.querySelector('main > footer').hidden=true;
   document.addEventListener('keydown',e=>{if(e.key==='Escape')host.back();});
 })();
+
+if(campaignCalcFrame){
+  document.querySelector('main > header').hidden=true;
+  document.querySelector('main > footer').hidden=true;
+  document.querySelector('.appnav').hidden=true;
+  $('linkedStatus').innerHTML='<p class="booknote">Свободный калькулятор кампании. Расчёты не изменяют листы персонажей.</p>';
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){try{parent.avatarCampaignCalculator?.close();}catch{}}});
+}
