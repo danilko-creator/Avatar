@@ -137,6 +137,7 @@
   document.addEventListener('click',async e=>{
     const b=e.target.closest('button[data-action="logout"]');if(!b)return;
     e.preventDefault();e.stopImmediatePropagation();b.disabled=true;
+    if(window.avatarCampaignEditor&&!(await window.avatarCampaignEditor.flush())){b.disabled=false;return originalNotify('Сначала сохрани изменения листа кампании или экспортируй JSON.');}
     if(!(await flush())){b.disabled=false;return originalNotify('Сначала сохрани изменения или экспортируй JSON.');}
     const {error}=await client.auth.signOut();if(error){b.disabled=false;return originalNotify('Не удалось выйти из аккаунта.');}clearAccount();
   },true);
@@ -152,7 +153,7 @@
         if(owner!==accountId||dirty||pending||writing||profile()?.id!==owner)return false;
         const remote=data?.characters||[];
         if(JSON.stringify(remote)===JSON.stringify(baseSheets))return true;
-        baseSheets=JSON.parse(JSON.stringify(remote));profile().chars=JSON.parse(JSON.stringify(remote));render();return true;
+        baseSheets=JSON.parse(JSON.stringify(remote));profile().chars=JSON.parse(JSON.stringify(remote));if(!window.avatarCampaignEditor?.hero())render();return true;
       }finally{refreshing=false;}
     },
     async call(action,args={}){
