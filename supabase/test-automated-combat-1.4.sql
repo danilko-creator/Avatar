@@ -3,7 +3,7 @@ begin;
 insert into auth.users(id,aud,role,email,raw_user_meta_data)
 select ('ffffffff-ffff-4fff-8fff-ffffffffff0'||n)::uuid,'authenticated','authenticated','avatar-battle-test-'||n||'@example.invalid','{}'::jsonb from generate_series(1,4) n;
 insert into public.avatar_character_sheets(owner,characters) values
-('ffffffff-ffff-4fff-8fff-ffffffffff01','[{"id":"enc","recordKind":"encounters","name":"Test battle","location":"Arena","participants":[{"id":"e","name":"SECRET_ENEMY","source":"SECRET_SOURCE","side":"enemy","maxHp":24,"ac":15,"initMod":2,"classId":"fire","level":5,"stats":{"str":14,"dex":14},"notes":"SECRET_NOTE","description":"SECRET_DESCRIPTION","actions":[{"id":"a","name":"SECRET_ABILITY","text":"SECRET_EFFECT","bonus":4,"dice":"2d6"}]},{"id":"old","name":"Old player copy","source":"Игрок · Маг воды · 3 ур.","maxHp":12}]}]'),
+('ffffffff-ffff-4fff-8fff-ffffffffff01','[{"id":"enc","recordKind":"encounters","name":"Test battle","location":"Arena","participants":[{"id":"e","name":"SECRET_ENEMY","source":"SECRET_SOURCE","side":"enemy","maxHp":24,"ac":15,"initMod":2,"classId":"fire","level":5,"stats":{"str":14,"dex":14},"notes":"SECRET_NOTE","description":"SECRET_DESCRIPTION","actions":[{"id":"a","name":"SECRET_ABILITY","text":"SECRET_EFFECT","bonus":4,"dice":"2d6"}]},{"id":"old","name":"Old player copy","source":"Игрок · Маг воды · 3 ур.","maxHp":12}]},{"id":"loot","recordKind":"items","name":"Test reward","category":"Прочее","description":"Reward description","effect":"Reward effect"}]'),
 ('ffffffff-ffff-4fff-8fff-ffffffffff02','[{"id":"hero-a","recordKind":"player","name":"A","classId":"water","level":3,"hp":15,"resource":5,"stats":{"str":10,"dex":14},"skills":{},"inventory":[],"custom":[]}]'),
 ('ffffffff-ffff-4fff-8fff-ffffffffff03','[{"id":"hero-b","recordKind":"player","name":"B","classId":"earth","level":3,"hp":12,"resource":4,"stats":{"str":10,"dex":10},"skills":{},"inventory":[],"custom":[]}]'),
 ('ffffffff-ffff-4fff-8fff-ffffffffff04','[{"id":"hero-c","recordKind":"player","name":"C","classId":"fire","level":3,"hp":10,"resource":3,"stats":{"str":10,"dex":10},"skills":{},"inventory":[],"custom":[]}]');
@@ -93,9 +93,9 @@ begin
  archive:=public.avatar_campaign('combat_archive',jsonb_build_object('id',cid,'battle_id',bid));
  if archive->>'id'<>bid::text or jsonb_array_length(archive->'participants')<>2 then raise exception 'Archive missing';end if;
  request:=gen_random_uuid();
- perform public.avatar_campaign('combat_reward',jsonb_build_object('id',cid,'battle_id',bid,'request_id',request,'user_id',p,'xp',20,'gold',3));
- perform public.avatar_campaign('combat_reward',jsonb_build_object('id',cid,'battle_id',bid,'request_id',request,'user_id',p,'xp',20,'gold',3));
- h:=public.avatar_campaign('sheet_read',jsonb_build_object('id',cid,'user_id',p));if h->>'xp'<>'20' or h->>'gold'<>'3' then raise exception 'Reward missing or duplicated';end if;
+ perform public.avatar_campaign('combat_reward',jsonb_build_object('id',cid,'battle_id',bid,'request_id',request,'user_id',p,'xp',20,'gold',3,'item_id','loot','quantity',2));
+ perform public.avatar_campaign('combat_reward',jsonb_build_object('id',cid,'battle_id',bid,'request_id',request,'user_id',p,'xp',20,'gold',3,'item_id','loot','quantity',2));
+ h:=public.avatar_campaign('sheet_read',jsonb_build_object('id',cid,'user_id',p));if h->>'xp'<>'20' or h->>'gold'<>'3' or jsonb_array_length(h->'inventory')<>1 or h#>>'{inventory,0,qty}'<>'2' or h#>>'{inventory,0,customDefinition,effect}'<>'Reward effect' then raise exception 'Reward missing or duplicated';end if;
  perform set_config('request.jwt.claim.sub',excluded::text,true);
  denied:=false;begin perform public.avatar_campaign('combat_archive',jsonb_build_object('id',cid,'battle_id',bid));exception when others then if sqlerrm='ACCESS_DENIED' then denied:=true;else raise;end if;end;if not denied then raise exception 'Excluded player read archive';end if;
  if (select count(*) from public.avatar_campaign_signals where owner<>excluded)>0 then raise exception 'Realtime RLS leak';end if;
