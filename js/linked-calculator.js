@@ -68,6 +68,8 @@ if(linkedFrame)(()=>{
       syncSpent();busy=true;try{update();}finally{busy=false;}persist(extra);
     };
   }
+  const localRoll=$('roll').onclick;
+  $('roll').onclick=function(e){const r=current;if(!host.combatContext?.()?.unit)return localRoll.call(this,e);if(!r||r.errors.length)return;const spec=combatFormula(r);if(!spec)return;const send=parent.avatarCampaignCombat;send.roll(spec,active?.name||'Манипуляция').then(x=>{$('rollout').textContent='Сетевой бросок: '+x.total+' ('+x.rolls.join(', ')+')'+(r.rerollWeapon||r.rollCap!==undefined?' · Особый переброс / предел проверяет мастер':'');}).catch(e=>{$('rollout').textContent=e.message||'Не удалось выполнить бросок';});};
   window.avatarLinkedCalculator={attach(h){
     linked=copy(h);baseMax=Math.max(0,Number(h._maxres)||0);baseResource=clamp(Number(h.resource)||0,0,baseMax);lastPatch='';s=buildState(h);syncSpent();
     busy=true;try{showView('calc');render();}finally{busy=false;}
