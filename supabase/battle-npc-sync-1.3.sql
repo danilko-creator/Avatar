@@ -24,7 +24,7 @@ declare n jsonb; cfg avatar_private.campaign_npcs%rowtype; fields jsonb; extras 
 begin
  if coalesce(u->>'npc_id','')='' then return u;end if;
  n:=avatar_private.battle_npc_record(cid,u->>'npc_id');
- if n is null then return (u-'npc_id')||jsonb_build_object('revealed','[]'::jsonb,'npc_missing',true);end if;
+ if n is null then return (u-'npc_id'-'npc_version'-'npc_linked'-'npc_visible'-'facts')||jsonb_build_object('revealed','[]'::jsonb,'npc_missing',true);end if;
  select * into cfg from avatar_private.campaign_npcs where campaign_id=cid and npc_id=u->>'npc_id';
  fields:=case when cfg.visible then avatar_private.battle_npc_fields(cfg.fields) else '[]'::jsonb end;
  -- Initiative is specific to this fight, not part of the permanent NPC profile.
