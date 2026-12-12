@@ -36,7 +36,7 @@ new MutationObserver(()=>{if(active&&roleRoot.hidden)leave();}).observe(roleRoot
 async function enter(){if(!profile()||!(await closeEditor()))return;leave();active=true;owner=profile().id;roleNav();if(!ready()){root.innerHTML='<div class="panel"><h2>Кампании</h2><p>Войди в облачный аккаунт для участия в сетевой кампании. Гостевой режим не поддерживается.</p></div>';return;}root.innerHTML='<div class="panel">Загрузка кампаний…</div>';load();combatWatch=cloud()?.watch?.(()=>{refreshCampaign();});timer=setInterval(refreshCampaign,6000);}
 function refreshCampaign(){if(!ready())return;if(section==='Сражения'&&editor){refreshBattleEditor();return;}if(!busy&&!editor&&!grantBusy&&!itemContext()&&!npcContext()&&!battleContext()&&!(section==='Сражения'&&battleFormDirty)&&((section==='NPC'&&model&&!model.master)||(section==='Сражения'&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))||!root.contains(document.activeElement))&&!(section==='Задания'&&model?.master&&root.querySelector('details[open]'))){load(true);cloud().syncSheets().catch(()=>{});}}
 async function refreshBattleEditor(){
- const d=editor;if(!d||busy||d.writing||dirtyEditor(d)||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||!ready())return;
+ const d=editor;if(!d||busy||battleFormDirty||d.writing||dirtyEditor(d)||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||!ready())return;
  const seq=++epoch,camp=cid;busy=true;
  try{
   const data=await cloud().call('view',{id:camp});
