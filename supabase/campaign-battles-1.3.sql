@@ -5,6 +5,7 @@ create table avatar_private.battles (
  name text not null, location text not null default '',
  status text not null default 'active' check(status in ('active','finished')),
  round integer not null default 1, turn_id text not null default '',
+ paused boolean not null default false, log jsonb not null default '[]'::jsonb,
  units jsonb not null default '[]'::jsonb,
  revision bigint not null default 0,
  created_at timestamptz not null default now()
@@ -63,10 +64,10 @@ begin
   end if;
   result:=result||jsonb_build_array(v);
  end loop;
- return jsonb_build_object('id',b.id,'name',b.name,'location',b.location,'status',b.status,'round',b.round,'turn_id',b.turn_id,'revision',b.revision,'units',result);
+ return jsonb_build_object('id',b.id,'name',b.name,'location',b.location,'status',b.status,'round',b.round,'turn_id',b.turn_id,'paused',b.paused,'revision',b.revision,'units',result,'log',case when gm then b.log else '[]'::jsonb end);
 end $$;
 create function avatar_private.battle_action(cid uuid,me uuid,gm boolean,archived boolean,action text,args jsonb) returns jsonb language plpgsql volatile security invoker set search_path='' as $$
-declare b avatar_private.battles%rowtype; u jsonb; e jsonb; h jsonb; arr jsonb:='[]'; p jsonb; chosen uuid[]; m avatar_private.members%rowtype; k text; n integer; ord jsonb; next_id text; seen boolean; wrapped boolean; wanted text; patch jsonb; rev bigint; num_players integer:=0; a jsonb; fields jsonb;
+declare b avatar_private.battles%rowtype; u jsonb; e jsonb; h jsonb; arr jsonb:='[]'; p jsonb; chosen uuid[]; m avatar_private.members%rowtype; k text; n integer; ord jsonb; next_id text; seen boolean; wrapped boolean; wanted text; patch jsonb; rev bigint; num_players integer:=0; a jsonb; fields jsonb; event text; actor_label text;
 begin
  if archived then raise exception 'CAMPAIGN_ARCHIVED';end if;
  if action='battle_start' then
@@ -94,7 +95,7 @@ begin
    arr:=arr||jsonb_build_array(avatar_private.battle_enemy(u)||jsonb_build_object('publicNumber',jsonb_array_length(arr)-num_players+1));
   end loop;
   if jsonb_array_length(arr)>100 or octet_length(arr::text)>12000000 then raise exception 'BATTLE_LIMIT';end if;
-  insert into avatar_private.battles(campaign_id,name,location,units) values(cid,left(coalesce(e->>'name','Сражение'),100),left(coalesce(e->>'location',''),200),arr) returning * into b;
+  insert into avatar_private.battles(campaign_id,name,location,units,log) values(cid,left(coalesce(e->>'name','Сражение'),100),left(coalesce(e->>'location',''),200),arr,jsonb_build_array('Сражение подготовлено')) returning * into b;
   return jsonb_build_object('id',b.id);
  end if;
  select * into b from avatar_private.battles where campaign_id=cid and id=(args->>'battle_id')::uuid and status='active' for update;
@@ -117,6 +118,7 @@ begin
   b.units:=arr;
  elsif action in ('battle_begin','battle_next') then
   if not gm then raise exception 'ACCESS_DENIED';end if;
+  if b.paused then raise exception 'BATTLE_PAUSED';end if;
   if action='battle_begin' and b.turn_id<>'' then raise exception 'BATTLE_ALREADY_RUNNING';end if;
   if action='battle_next' and b.turn_id='' then raise exception 'BATTLE_NOT_RUNNING';end if;
   if exists(select 1 from jsonb_array_elements(b.units) j where jsonb_typeof(j->'initiative') is distinct from 'number') then raise exception 'BATTLE_NEEDS_INITIATIVE';end if;
@@ -131,6 +133,11 @@ begin
   end if;
   if next_id is null then raise exception 'BATTLE_NO_LIVING';end if;
   b.turn_id:=next_id;if wrapped then b.round:=b.round+1;end if;
+ elsif action='battle_pause' and gm then
+  if b.turn_id='' then raise exception 'BATTLE_NOT_RUNNING';end if;b.paused:=not b.paused;
+ elsif action='battle_reset' and gm then
+  select coalesce(jsonb_agg((j-'orderMod')||jsonb_build_object('initiative',null) order by pos),'[]') into b.units from jsonb_array_elements(b.units) with ordinality x(j,pos);
+  b.turn_id:='';b.round:=1;b.paused:=false;
  elsif action='battle_finish' then
   if not gm then raise exception 'ACCESS_DENIED';end if;b.status:='finished';
  elsif action='battle_add' then
@@ -189,6 +196,7 @@ begin
   select jsonb_agg(case when j->>'id'=wanted then u else j end order by pos) into b.units from jsonb_array_elements(b.units) with ordinality x(j,pos);
  elsif action='battle_end_turn' then
   if gm then raise exception 'ACCESS_DENIED';end if;
+  if b.paused then raise exception 'BATTLE_PAUSED';end if;
   if not exists(select 1 from jsonb_array_elements(b.units) j where j->>'id'=b.turn_id and j->>'kind'='player' and j->>'user_id'=me::text) then raise exception 'ACCESS_DENIED';end if;
   ord:=avatar_private.battle_order(cid,b.units);seen:=false;wrapped:=false;next_id:=null;
   for p in select value from jsonb_array_elements(ord) loop
@@ -200,7 +208,13 @@ begin
   b.turn_id:=next_id;if wrapped then b.round:=b.round+1;end if;
  else raise exception 'ACCESS_DENIED';end if;
  if octet_length(b.units::text)>12000000 then raise exception 'BATTLE_LIMIT';end if;
- update avatar_private.battles set units=b.units,round=b.round,turn_id=b.turn_id,status=b.status,revision=b.revision+1 where id=b.id;
+ event:=case action when 'battle_initiative' then 'Инициатива обновлена' when 'battle_begin' then 'Начало боя' when 'battle_next' then 'Следующий ход' when 'battle_end_turn' then 'Игрок завершил ход' when 'battle_pause' then case when b.paused then 'Пауза' else 'Бой продолжен' end when 'battle_reset' then 'Инициатива сброшена' when 'battle_finish' then 'Сражение завершено' when 'battle_add' then 'Добавлен участник' when 'battle_remove' then 'Участник удалён' when 'battle_ability_add' then 'Добавлена способность' when 'battle_ability_remove' then 'Удалена способность' when 'battle_damage' then case when args->>'mode'='heal' then 'Лечение ' else 'Урон ' end||coalesce(args->>'amount','') when 'battle_update' then 'Параметры / видимость обновлены' else 'Изменение' end;
+ if u is not null then
+  actor_label:=case when u->>'kind'='player' then avatar_private.battle_hero(cid,u)->>'name' else u->>'name' end;
+ end if;
+ b.log:=jsonb_build_array('Раунд '||b.round||' · '||event||case when actor_label is not null then ' · '||actor_label else '' end)||b.log;
+ select coalesce(jsonb_agg(j order by pos),'[]') into b.log from (select j,pos from jsonb_array_elements(b.log) with ordinality x(j,pos) order by pos limit 200) l;
+ update avatar_private.battles set units=b.units,round=b.round,turn_id=b.turn_id,status=b.status,paused=b.paused,log=b.log,revision=b.revision+1 where id=b.id;
  return '{}'::jsonb;
 end $$;
 revoke all on function avatar_private.battle_hero(uuid,jsonb),avatar_private.battle_int(jsonb,integer,integer,integer),avatar_private.battle_enemy(jsonb),avatar_private.battle_order(uuid,jsonb),avatar_private.battle_alive(uuid,jsonb),avatar_private.battle_view(uuid,uuid,boolean),avatar_private.battle_action(uuid,uuid,boolean,boolean,text,jsonb) from public,anon,authenticated;
