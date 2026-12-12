@@ -1,6 +1,40 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#e4c994"><meta name="apple-mobile-web-app-capable" content="yes"><title>Аватар • Покорение стихий</title><link rel="stylesheet" href="./css/main.css"><link rel="stylesheet" href="./css/catalog.css"><link rel="stylesheet" href="./css/illustrations.css">
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#e4c994"><meta name="apple-mobile-web-app-capable" content="yes"><title>Аватар D&amp;D — Покорение стихий | Настольная ролевая игра</title>
+<meta name="description" content="Бесплатная настольная ролевая система по вселенной Аватара: 6 классов, 30 архетипов, книга правил и предметов, бестиарий, калькуляторы и листы персонажей.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://danilko-creator.github.io/Avatar/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:site_name" content="Avatar D&amp;D — Покорение стихий">
+<meta property="og:title" content="Аватар D&amp;D — Покорение стихий | Настольная ролевая игра">
+<meta property="og:description" content="Бесплатная настольная ролевая система по вселенной Аватара: 6 классов, 30 архетипов, книга правил и предметов, бестиарий, калькуляторы и листы персонажей.">
+<meta property="og:url" content="https://danilko-creator.github.io/Avatar/">
+<meta property="og:image" content="https://danilko-creator.github.io/Avatar/assets/logo.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1000">
+<meta property="og:image:height" content="332">
+<meta property="og:image:alt" content="Логотип Avatar D&amp;D">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Аватар D&amp;D — Покорение стихий | Настольная ролевая игра">
+<meta name="twitter:description" content="Бесплатная настольная ролевая система по вселенной Аватара: 6 классов, 30 архетипов, книга правил и предметов, бестиарий, калькуляторы и листы персонажей.">
+<meta name="twitter:image" content="https://danilko-creator.github.io/Avatar/assets/logo.png">
+<meta name="twitter:image:alt" content="Логотип Avatar D&amp;D">
+<link rel="stylesheet" href="./css/main.css"><link rel="stylesheet" href="./css/catalog.css"><link rel="stylesheet" href="./css/illustrations.css">
 <link rel="icon" type="image/png" sizes="96x96" href="./assets/favicon.png?v=1">
 <link rel="apple-touch-icon" href="./assets/favicon.png?v=1">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "Avatar D&D — Покорение стихий",
+  "alternateName": [
+    "Аватар ДНД",
+    "Аватар — Покорение стихий"
+  ],
+  "url": "https://danilko-creator.github.io/Avatar/",
+  "description": "Бесплатная настольная ролевая система по вселенной Аватара: 6 классов, 30 архетипов, книга правил и предметов, бестиарий, калькуляторы и листы персонажей.",
+  "inLanguage": "ru"
+}
+</script>
 </head><body><main><header><div class="brand-copy"><div class="eyebrow">Настольная ролевая система</div><h1>Аватар · Покорение стихий</h1><p class="muted">Четыре стихии, боевые искусства и Аватар · 6 классов · 30 архетипов · 9 народов · книга правил, калькуляторы и листы персонажей.</p></div><img class="brand-logo" alt="AVATAR D&amp;D" src="./assets/logo.png"><a class="account-link" href="./characters/" aria-label="Личный кабинет и листы персонажей" title="Личный кабинет и листы персонажей"><svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><defs><mask id="account-cutout" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="black"/><circle cx="24" cy="24" r="21" fill="white"/><circle cx="24" cy="17" r="5.7" fill="black"/><path d="M14 37v-1.8c0-4.8 4.4-8.2 10-8.2s10 3.4 10 8.2V37Z" fill="black"/></mask></defs><rect width="48" height="48" fill="currentColor" mask="url(#account-cutout)"/></svg></a></header><nav class="appnav" aria-label="Раздел приложения"><button id="appCalc" aria-pressed="true">Калькулятор</button><button id="appBook" aria-pressed="false">Книга правил</button><button id="appItems" aria-pressed="false">Книга предметов</button><button id="appBeasts" aria-pressed="false">Бестиарий</button></nav><div id="calculatorView"><nav class="tabs" id="tabs" aria-label="Стихия"></nav><div class="layout"><aside><section class="panel"><h2>Персонаж</h2><div class="fields" id="character"></div><div class="stats" id="charstats"></div><div id="budget"></div><div class="actions"><button id="resetRound">Новый ход</button><button id="rest">Долгий отдых</button></div><details><summary>Короткий отдых и ресурс</summary><p id="restInfo"></p><button id="shortRest">Короткий отдых</button><button id="capstone" style="margin-top:6px">Восстановление 20 ур.</button></details></section></aside><section><div class="panel"><h2>Манипуляция</h2><label>Калькулятор<select class="mode" id="mode"></select></label><div id="availability" class="chip"></div><div class="fields" id="params"></div></div><div class="panel" aria-live="polite"><h2>Результат</h2><div id="results"></div><div class="actions"><button id="apply">Учесть расход</button><button id="roll">Бросить кости</button></div><div id="rollout" class="roll"></div></div><section class="panel" id="geometrySection" aria-label="Геометрия покорения"><h2>Площадь и форма</h2><div id="geometryPanel"></div><div id="verticalPanel"></div></section><div class="panel"><h2>Правила расчёта</h2><div id="notes" class="resultnote"></div><details><summary>Как пользоваться калькулятором</summary><p>Книга правил доступна в соседнем разделе. Калькулятор не является полным симулятором боя: проверки, сопротивления, траектории и сюжетные условия определяет мастер игры. Кнопка расхода списывает только стоимость текущего действия, не всей длительности. Номинальная нагрузка учитывается отдельно от фактических затрат.</p></details></div></section></div></div><section id="bookView" hidden aria-label="Книга правил"><div class="bookhead"><div><div class="eyebrow">Справочник · 6 классов · 30 архетипов · 9 народов</div><h2>Книга правил</h2></div><button id="currentRule">Правила моего класса</button></div><div class="bookgrid"><aside class="panel bookside" id="bookContents"><h2>Содержание</h2><label for="bookSearch">Поиск по правилам<input type="search" id="bookSearch" placeholder="Например, концентрация или стойкость" autocomplete="off"></label><div class="booksearchhint">Поиск по названиям и тексту глав выбранного раздела.</div><div id="bookSections" class="bookfilters booksections" aria-label="Раздел книги"></div><div id="bookFilters" class="bookfilters" aria-label="Фильтр стихии"></div><div id="bookCount" class="booknote" aria-live="polite"></div><nav id="bookList" class="booklist" aria-label="Главы"></nav></aside><article class="panel bookreading" id="bookArticle" aria-label="Текст главы"><button class="mobilecontents" id="backContents">↑ Содержание</button><div id="bookText"></div></article></div></section><footer>Неофициальный фанатский инструмент для настольной игры по вселенной «Аватар». Состояние хранится в браузере, если это разрешено.</footer></main><script src="./js/core.js"></script>
 <script src="./js/base.js"></script>
 <script src="./js/water.js"></script>
