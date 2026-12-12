@@ -3,9 +3,9 @@
 (()=>{
 let owner=null,active=null,frame=null,overlay=null,picker=null,message=null,priorOverflow='';
 const clone=x=>JSON.parse(JSON.stringify(x));
-let freeWindow=null,freeOwner=null,freeFrame=null;
+let freeWindow=null,freeOwner=null,linkedBaseline=null;
 const campaignMode=()=>!!window.avatarCampaignCalculator?.context?.();
-function floating(panel,bar,onClose){
+function floating(panel,bar){
  panel.classList.add('campaign-calc-window');
  panel.style.cssText='position:fixed;z-index:1200;display:flex;flex-direction:column;left:0;top:0;width:min(860px,calc(100vw - 16px));height:min(740px,calc(100dvh - 16px));min-width:min(320px,calc(100vw - 16px));min-height:160px;max-width:calc(100vw - 8px);max-height:calc(100dvh - 8px);background:#ead5a8;border:1px solid #ad9368;border-radius:10px;box-shadow:0 10px 35px #0006;overflow:hidden;resize:both;';
  bar.style.cssText+=';cursor:move;touch-action:none;user-select:none;flex-shrink:0;';
@@ -23,7 +23,7 @@ function floating(panel,bar,onClose){
  panel._disposeFloating=()=>{window.removeEventListener('resize',fit);ro?.disconnect();};
  document.body.append(panel);position(window.innerWidth-panel.offsetWidth-16,Math.max(8,(window.innerHeight-panel.offsetHeight)/2));
 }
-function closeFree(){if(!freeWindow)return;freeWindow._disposeFloating?.();freeWindow.remove();freeWindow=freeFrame=freeOwner=null;}
+function closeFree(){if(!freeWindow)return;freeWindow._disposeFloating?.();freeWindow.remove();freeWindow=freeOwner=null;}
 function openFree(){
  const ctx=window.avatarCampaignCalculator?.context?.();if(!ctx||!profile())return;
  if(freeWindow){freeWindow.hidden=false;freeWindow.style.display='flex';freeWindow.style.zIndex='1202';return;}
@@ -35,23 +35,24 @@ function openFree(){
  const minimize=document.createElement('button');minimize.type='button';minimize.textContent='Свернуть';minimize.onclick=()=>{panel.hidden=true;panel.style.display='none';};bar.append(minimize);
  const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.textContent='Закрыть';closeBtn.onclick=closeFree;bar.append(closeBtn);
  const child=document.createElement('iframe');child.title='Боевой калькулятор кампании';child.style.cssText='width:100%;flex:1;min-height:0;border:0;background:#ead5a8';child.src='../?campaignCalc=1&v=13floating1';
- panel.append(bar,child);freeWindow=panel;freeFrame=child;floating(panel,bar,closeFree);
+ panel.append(bar,child);freeWindow=panel;floating(panel,bar);
 }
 window.avatarCampaignCalculator={context:()=>null,open:openFree,close:closeFree};
 const available=()=>{const hero=window.avatarCampaignEditor?.hero();return hero?[hero]:roleChars(profile());};
 const current=()=>profile()?.id===owner?available().find(c=>c.id===active):null;
 function close(refresh=true){
-  if(!overlay)return;const id=active;owner=null;active=null;overlay._disposeFloating?.();overlay.remove();overlay=frame=picker=message=null;document.body.style.overflow=priorOverflow;
+  if(!overlay)return;const id=active;owner=null;active=null;linkedBaseline=null;overlay._disposeFloating?.();overlay.remove();overlay=frame=picker=message=null;document.body.style.overflow=priorOverflow;
   if(refresh&&profile()){if(available().some(c=>c.id===id)){if(!window.avatarCampaignEditor?.hero())selected=id;tab='combat';}render();}
 }
 function getHero(){const c=current();if(!c)return null;return {...clone(normalize(c)),_maxhp:maxhp(c),_maxres:maxres(c)};}
-function attach(){const h=getHero();if(!h){close(false);return;}try{const bridge=frame.contentWindow.avatarLinkedCalculator;if(!bridge)throw Error('calculator');bridge.attach(h);message.textContent='Связан: '+h.name+' · '+h.level+' ур. · сохранение в листе';}catch{message.textContent='Не удалось загрузить калькулятор. Закрой его и попробуй снова.';}}
+const fingerprint=c=>JSON.stringify([c.id,c.classId,c.level,c.mainSub,c.secondSub,c.combat,c.native,c.stats,c.hp,c.hpBonus,c.resource,c.resBonus,c.shorts,c.temp,c.deathOk,c.deathFail,c.calcState]);
+function attach(){const h=getHero();if(!h){close(false);return;}try{const bridge=frame.contentWindow.avatarLinkedCalculator;if(!bridge)throw Error('calculator');linkedBaseline=fingerprint(h);bridge.attach(h);message.textContent='Связан: '+h.name+' · '+h.level+' ур. · сохранение в листе';}catch{message.textContent='Не удалось загрузить калькулятор. Закрой его и попробуй снова.';}}
 window.avatarLinkedHost={
   getHero,
-  commit(id,patch){const c=current();if(!c||c.id!==id||!patch||patch.calcState?.classId!==c.classId)return false;
+  commit(id,patch){const c=current();if(!c||c.id!==id||!patch||patch.calcState?.classId!==c.classId)return false;if(campaignMode()&&linkedBaseline!==fingerprint(normalize(c))){if(message)message.textContent='Лист изменился. Нажми «Обновить из листа», чтобы продолжить.';return false;}
     c.resource=clamp(patch.resource,0,maxres(c));c.shorts=clamp(patch.shorts,0,2);c.calcState=clone(patch.calcState);
     for(const k of ['hp','temp','deathOk','deathFail'])if(Object.hasOwn(patch,k)&&Number.isFinite(patch[k]))c[k]=Math.max(0,patch[k]);
-    normalize(c);const ok=save();if(message)message.textContent=ok?'Изменения переданы в лист · статус сохранения в кабинете':'Не удалось сохранить. Вернись в лист и скачай JSON.';return ok;
+    normalize(c);const ok=save();if(ok)linkedBaseline=fingerprint(c);if(message)message.textContent=ok?'Изменения переданы в лист · статус сохранения в кабинете':'Не удалось сохранить. Вернись в лист и скачай JSON.';return ok;
   },
   back:()=>close()
 };
@@ -61,9 +62,9 @@ function open(id){const p=profile();if(!p||!available().some(c=>c.id===id))retur
   const bar=document.createElement('div');bar.style.cssText='display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#f5e3bd;border-bottom:1px solid #ad9368';
   const back=document.createElement('button');back.textContent=float?'Закрыть':'← К листу';back.onclick=()=>close();bar.append(back);
   picker=document.createElement('select');picker.setAttribute('aria-label','Связанный персонаж');picker.style.cssText='width:auto;max-width:min(100%,300px)';for(const c of available())picker.add(new Option(c.name+' · '+c.level+' ур.',c.id));picker.value=id;picker.onchange=()=>{active=picker.value;attach();};bar.append(picker);
-  const free=document.createElement('button');free.textContent='Свободный калькулятор';free.onclick=()=>{close();document.querySelector('.site-back')?.click();};if(!window.avatarCampaignEditor?.hero())bar.append(free);if(float){const title=document.createElement('strong');title.textContent='Калькулятор персонажа';title.style.flex='1';bar.prepend(title);}
+  const free=document.createElement('button');free.textContent='Свободный калькулятор';free.onclick=()=>{close();document.querySelector('.site-back')?.click();};if(!window.avatarCampaignEditor?.hero())bar.append(free);if(float){const title=document.createElement('strong');title.textContent='Калькулятор персонажа';title.style.flex='1';bar.prepend(title);const reload=document.createElement('button');reload.type='button';reload.textContent='Обновить из листа';reload.onclick=attach;bar.append(reload);}
   message=document.createElement('small');message.setAttribute('role','status');message.textContent='Загрузка калькулятора…';bar.append(message);
-  frame=document.createElement('iframe');frame.title='Калькулятор связанного персонажа';frame.style.cssText='width:100%;flex:1;min-height:0;border:0';frame.addEventListener('load',()=>{if(overlay)attach();});overlay.append(bar,frame);frame.src='../?linked=1&v=linked1';if(float)floating(overlay,bar,()=>close());else document.body.append(overlay);
+  frame=document.createElement('iframe');frame.title='Калькулятор связанного персонажа';frame.style.cssText='width:100%;flex:1;min-height:0;border:0';frame.addEventListener('load',()=>{if(overlay)attach();});overlay.append(bar,frame);frame.src='../?linked=1&v=linked1';if(float)floating(overlay,bar);else document.body.append(overlay);
 }
 document.addEventListener('click',e=>{const b=e.target.closest('button[data-action="linked-calc"]');if(!b)return;e.preventDefault();e.stopImmediatePropagation();const c=char();if(c)open(c.id);},true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&overlay)close();else if(e.key==='Escape'&&freeWindow)closeFree();});
