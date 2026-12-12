@@ -144,6 +144,14 @@
 
   window.avatarCampaignCloud={
     ready:()=>!!accountId&&profile()?.id===accountId&&!recovery,
+    watch(onChange){
+      const owner=accountId;if(!this.ready()||!client)return ()=>{};
+      let disposed=false;const channel=client.channel('avatar-campaign-'+owner)
+        .on('postgres_changes',{event:'INSERT',schema:'public',table:'avatar_campaign_signals',filter:'owner=eq.'+owner},()=>{if(!disposed&&accountId===owner)onChange();})
+        .on('postgres_changes',{event:'UPDATE',schema:'public',table:'avatar_campaign_signals',filter:'owner=eq.'+owner},()=>{if(!disposed&&accountId===owner)onChange();})
+        .subscribe(status=>{if(status==='SUBSCRIBED'&&!disposed&&accountId===owner)onChange();});
+      return ()=>{if(disposed)return;disposed=true;client.removeChannel(channel).catch(()=>{});};
+    },
     async syncSheets(){
       const owner=accountId;if(!owner||refreshing||dirty||pending||writing)return false;
       refreshing=true;
