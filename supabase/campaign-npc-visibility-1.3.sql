@@ -130,6 +130,10 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('title',trim(j->>'title'),'text',j->>'text','visible',(j->>'visible')::boolean) order by ord),'[]'::jsonb) into npc_facts from jsonb_array_elements(args->'facts') with ordinality a(j,ord);
   insert into avatar_private.campaign_npcs(campaign_id,npc_id,visible,fields,facts) values(cid,i,npc_visible,npc_fields,npc_facts)
   on conflict(campaign_id,npc_id) do update set visible=excluded.visible,fields=excluded.fields,facts=excluded.facts;
+ elsif action='npc_legacy_visibility' and gm then
+  if args->>'visibility' is null or args->>'visibility' not in ('public','private') then raise exception 'INVALID_NPC_CONFIG';end if;
+  update avatar_private.records set visibility=args->>'visibility' where campaign_id=cid and kind='npcs' and id=(args->>'record_id')::uuid and author=me;
+  if not found then raise exception 'INVALID_NPC';end if;
  elsif action='npc_unlink' and gm then
   delete from avatar_private.campaign_npcs where campaign_id=cid and npc_id=args->>'npc_id';
  elsif action in ('quest_create','quest_assign') and gm then
