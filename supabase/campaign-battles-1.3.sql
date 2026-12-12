@@ -29,10 +29,10 @@ begin
  mr:=avatar_private.battle_int(raw->'maxResource',0,0,9999);
  select coalesce(jsonb_object_agg(k,avatar_private.battle_int(raw->'stats'->k,10,1,40)),'{}') into stats from unnest(array['str','dex','con','int','wis','cha']) k where raw->'stats'?k;
  select coalesce(jsonb_agg(jsonb_build_object('id',gen_random_uuid()::text,'name',left(coalesce(j->>'name','Приём'),120),'kind',left(coalesce(j->>'kind','Действие'),60),'text',left(coalesce(j->>'text',''),20000),'bonus',avatar_private.battle_int(j->'bonus',0,-30,30),'dice',left(coalesce(j->>'dice',''),50),'dc',avatar_private.battle_int(j->'dc',0,0,40))),'[]') into actions from (select j from jsonb_array_elements(case when jsonb_typeof(raw->'actions')='array' then raw->'actions' else '[]' end) j where jsonb_typeof(j)='object' limit 100) a;
- return jsonb_build_object('id',gen_random_uuid()::text,'kind','enemy','name',left(coalesce(nullif(trim(raw->>'name'),''),'Существо'),100),'side',case when raw->>'side' in ('ally','enemy','neutral') then raw->>'side' else 'enemy' end,'source',left(coalesce(raw->>'source',''),180),'portrait',left(coalesce(raw->>'portrait',''),1000000),'description',left(coalesce(raw->>'description',''),20000),'classId',left(coalesce(raw->>'classId',''),100),'level',case when jsonb_typeof(raw->'level')='number' then avatar_private.battle_int(raw->'level',1,1,20) else null end,'stats',stats,'hp',mh,'maxHp',mh,'temp',0,'ac',avatar_private.battle_int(raw->'ac',10,0,99),'initMod',avatar_private.battle_int(raw->'initMod',0,-30,30),'initiative',null,'resource',mr,'maxResource',mr,'conditions','','notes',left(coalesce(raw->>'notes',''),20000),'actions',actions,'revealed','[]'::jsonb);
+ return jsonb_build_object('id',gen_random_uuid()::text,'kind','enemy','name',left(coalesce(nullif(trim(raw->>'name'),''),'Существо'),100),'side',case when raw->>'side' in ('ally','enemy','neutral') then raw->>'side' else 'enemy' end,'source',left(coalesce(raw->>'source',''),180),'portrait',left(coalesce(raw->>'portrait',''),1000000),'description',left(coalesce(raw->>'description',''),20000),'classId',left(coalesce(raw->>'classId',''),100),'level',case when jsonb_typeof(raw->'level')='number' then avatar_private.battle_int(raw->'level',1,1,20) else null end,'stats',stats,'hp',avatar_private.battle_int(raw->'hp',mh,0,mh),'maxHp',mh,'temp',avatar_private.battle_int(raw->'temp',0,0,9999),'ac',avatar_private.battle_int(raw->'ac',10,0,99),'initMod',avatar_private.battle_int(raw->'initMod',0,-30,30),'initiative',null,'resource',avatar_private.battle_int(raw->'resource',mr,0,mr),'maxResource',mr,'conditions',left(coalesce(raw->>'conditions',''),1000),'notes',left(coalesce(raw->>'notes',''),20000),'actions',actions,'revealed','[]'::jsonb);
 end $$;
 create function avatar_private.battle_order(cid uuid, units jsonb) returns jsonb language sql stable security invoker set search_path='' as $$
- select coalesce(jsonb_agg(u order by avatar_private.battle_int(u->'initiative',-1000,-100,100) desc,case when u->>'kind'='player' then floor((avatar_private.battle_int(avatar_private.battle_hero(cid,u)#>'{stats,dex}',10,1,30)-10)/2.0) else avatar_private.battle_int(u->'initMod',0,-30,30) end desc,ord),'[]')
+ select coalesce(jsonb_agg(u order by avatar_private.battle_int(u->'initiative',-1000,-100,100) desc,avatar_private.battle_int(u->'orderMod',avatar_private.battle_int(u->'initMod',0,-30,30),-30,30) desc,ord),'[]')
  from jsonb_array_elements(units) with ordinality a(u,ord)
 $$;
 create function avatar_private.battle_alive(cid uuid,u jsonb) returns boolean language sql stable security invoker set search_path='' as $$
@@ -49,7 +49,7 @@ begin
    v:=jsonb_build_object('id',u->>'id','kind','player','user_id',u->>'user_id','initiative',u->'initiative');
   elsif gm then v:=u;
   else
-   idx:=idx+1;
+   idx:=avatar_private.battle_int(u->'publicNumber',1,1,99999);
    fields:=coalesce(u->'revealed','[]');
    v:=jsonb_build_object('id',u->>'id','kind','enemy','side',u->>'side','label',case when u->>'side'='ally' then 'Союзник ' when u->>'side'='neutral' then 'Нейтральный участник ' else 'Противник ' end||idx);
    select coalesce(jsonb_object_agg(key,value),'{}') into st from jsonb_each(u) where key in ('name','portrait','description','classId','level','ac','initiative','conditions') and fields?key;
@@ -91,7 +91,7 @@ begin
   -- Previously copied player templates are never used instead of selected live sheets.
   for u in select value from jsonb_array_elements(case when jsonb_typeof(e->'participants')='array' then e->'participants' else '[]' end) loop
    if coalesce(u->>'source','') like 'Игрок ·%' then continue;end if;
-   arr:=arr||jsonb_build_array(avatar_private.battle_enemy(u));
+   arr:=arr||jsonb_build_array(avatar_private.battle_enemy(u)||jsonb_build_object('publicNumber',jsonb_array_length(arr)-num_players+1));
   end loop;
   if jsonb_array_length(arr)>100 or octet_length(arr::text)>12000000 then raise exception 'BATTLE_LIMIT';end if;
   insert into avatar_private.battles(campaign_id,name,location,units) values(cid,left(coalesce(e->>'name','Сражение'),100),left(coalesce(e->>'location',''),200),arr) returning * into b;
@@ -109,6 +109,7 @@ begin
   for p in select value from jsonb_array_elements(b.units) loop
    if (gm and wanted is null) or p->>'id'=wanted then
     n:=case when p->>'kind'='player' then floor((avatar_private.battle_int(avatar_private.battle_hero(cid,p)#>'{stats,dex}',10,1,30)-10)/2.0)::integer else avatar_private.battle_int(p->'initMod',0,-30,30) end;
+    p:=p||jsonb_build_object('orderMod',n);
     p:=jsonb_set(p,'{initiative}',to_jsonb(case when jsonb_typeof(args->'value')='number' and wanted is not null then avatar_private.battle_int(args->'value',0,-100,100) else 1+floor(random()*20)::integer+n end));
    end if;
    arr:=arr||jsonb_build_array(p);
@@ -135,8 +136,9 @@ begin
  elsif action='battle_add' then
   if not gm then raise exception 'ACCESS_DENIED';end if;
   if jsonb_array_length(b.units)>=100 then raise exception 'BATTLE_LIMIT';end if;
-  p:=avatar_private.battle_enemy(args->'unit');
-  if b.turn_id<>'' then p:=jsonb_set(p,'{initiative}',to_jsonb(1+floor(random()*20)::integer+avatar_private.battle_int(p->'initMod',0,-30,30)));end if;
+  select coalesce(max(avatar_private.battle_int(j->'publicNumber',0,0,99999)),0)+1 into n from jsonb_array_elements(b.units) j;
+  p:=avatar_private.battle_enemy(args->'unit')||jsonb_build_object('publicNumber',n);
+  if b.turn_id<>'' then p:=p||jsonb_build_object('orderMod',avatar_private.battle_int(p->'initMod',0,-30,30),'initiative',1+floor(random()*20)::integer+avatar_private.battle_int(p->'initMod',0,-30,30));end if;
   b.units:=b.units||jsonb_build_array(p);
  elsif action='battle_update' then
   if not gm or u is null or u->>'kind'<>'enemy' then raise exception 'ACCESS_DENIED';end if;
@@ -160,6 +162,22 @@ begin
   u:=jsonb_set(u,'{hp}',to_jsonb(least((u->>'hp')::integer,(u->>'maxHp')::integer)));
   u:=jsonb_set(u,'{resource}',to_jsonb(least((u->>'resource')::integer,(u->>'maxResource')::integer)));
   select jsonb_agg(case when j->>'id'=wanted then u else j end order by pos) into b.units from jsonb_array_elements(b.units) with ordinality x(j,pos);
+ elsif action='battle_ability_add' and gm then
+  if u is null or u->>'kind'<>'enemy' or jsonb_array_length(u->'actions')>=100 then raise exception 'INVALID_BATTLE_UNIT';end if;
+  patch:=args->'ability';
+  if jsonb_typeof(patch) is distinct from 'object' or jsonb_typeof(patch->'name') is distinct from 'string' or length(trim(patch->>'name'))=0 then raise exception 'INVALID_BATTLE_UNIT';end if;
+  a:=jsonb_build_object('id',gen_random_uuid()::text,'name',left(trim(patch->>'name'),120),'kind',left(coalesce(patch->>'kind','Действие'),60),'text',left(coalesce(patch->>'text',''),20000),'bonus',avatar_private.battle_int(patch->'bonus',0,-30,30),'dice',left(coalesce(patch->>'dice',''),50),'dc',avatar_private.battle_int(patch->'dc',0,0,40));
+  u:=jsonb_set(u,'{actions}',u->'actions'||jsonb_build_array(a));
+  select jsonb_agg(case when j->>'id'=wanted then u else j end order by pos) into b.units from jsonb_array_elements(b.units) with ordinality x(j,pos);
+ elsif action='battle_ability_remove' and gm then
+  if u is null or u->>'kind'<>'enemy' then raise exception 'INVALID_BATTLE_UNIT';end if;
+  k:=args->>'ability_id';
+  u:=jsonb_set(u,'{actions}',coalesce((select jsonb_agg(j order by pos) from jsonb_array_elements(u->'actions') with ordinality x(j,pos) where j->>'id'<>k),'[]'));
+  u:=jsonb_set(u,'{revealed}',coalesce((select jsonb_agg(j) from jsonb_array_elements_text(u->'revealed') j where j<>'action:'||k),'[]'));
+  select jsonb_agg(case when j->>'id'=wanted then u else j end order by pos) into b.units from jsonb_array_elements(b.units) with ordinality x(j,pos);
+ elsif action='battle_remove' and gm then
+  if u is null or u->>'kind'<>'enemy' or b.turn_id=wanted then raise exception 'INVALID_BATTLE_UNIT';end if;
+  select coalesce(jsonb_agg(j order by pos),'[]') into b.units from jsonb_array_elements(b.units) with ordinality x(j,pos) where j->>'id'<>wanted;
  elsif action='battle_damage' then
   if not gm or u is null or u->>'kind'<>'enemy' then raise exception 'ACCESS_DENIED';end if;
   n:=avatar_private.battle_int(args->'amount',0,0,9999);
