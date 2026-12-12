@@ -28,7 +28,7 @@
   const originalRender = render, originalNotify = notify;
   const notice = $('accountNotice');
   const setStatus = (message) => { const el = $('saveState'); if(el) el.textContent=message; };
-  const waitScreen = (message) => { $('account').innerHTML=''; $('app').innerHTML='<div class="panel auth"><p>'+esc(message)+'</p></div>'; };
+  const waitScreen = (message) => { roleRoot.hidden=true; $('account').innerHTML=''; $('app').innerHTML='<div class="panel auth"><p>'+esc(message)+'</p></div>'; };
   const redirect = () => location.origin+location.pathname.replace(/index\.html$/,'');
   const fail = (message) => { dirty=true; setStatus('Не сохранено в облаке'); originalNotify(message); };
   const snapshot = () => { const p=profile(); return p&&p.id===accountId ? {owner:accountId,characters:JSON.parse(JSON.stringify(p.chars))} : null; };
@@ -73,13 +73,14 @@
           const choice=prompt('Выбери номер своего старого профиля. Герои будут скопированы в текущий аккаунт.\n'+list);
           const p=candidates[Number(choice)-1];if(!p)return;
           if(!confirm('Скопировать персонажей профиля «'+p.name+'» в этот аккаунт?'))return;
-          const dest=profile();for(const x of p.chars)if(!dest.chars.some(c=>c.id===x.id))dest.chars.push(normalize(JSON.parse(JSON.stringify(x))));
+          const dest=profile();for(const x of p.chars)if(!dest.chars.some(c=>c.id===x.id))dest.chars.push(x.recordKind==='simple'?normalizeNpc(JSON.parse(JSON.stringify(x))):normalize(JSON.parse(JSON.stringify(x))));
           selected=dest.chars[0]?.id??null;commit();originalNotify('Герои скопированы; проверь статус сохранения.');
         };side?.after(b);
       }
     }
   };
   renderAuth = function(){
+    roleRoot.hidden=true;workspace='player';
     $('account').innerHTML='';
     notice.innerHTML='<b>Личный кабинет.</b> Можно создать героя без регистрации и позже перенести его в аккаунт.';
     const mode=recovery?'recovery':authMode;

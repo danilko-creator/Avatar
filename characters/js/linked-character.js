@@ -3,10 +3,10 @@
 (()=>{
 let owner=null,active=null,frame=null,overlay=null,picker=null,message=null,priorOverflow='';
 const clone=x=>JSON.parse(JSON.stringify(x));
-const current=()=>profile()?.id===owner?profile()?.chars.find(c=>c.id===active):null;
+const current=()=>profile()?.id===owner?roleChars(profile()).find(c=>c.id===active):null;
 function close(refresh=true){
   if(!overlay)return;const id=active;owner=null;active=null;overlay.remove();overlay=frame=picker=message=null;document.body.style.overflow=priorOverflow;
-  if(refresh&&profile()){if(profile().chars.some(c=>c.id===id)){selected=id;tab='combat';}render();}
+  if(refresh&&profile()){if(roleChars(profile()).some(c=>c.id===id)){selected=id;tab='combat';}render();}
 }
 function getHero(){const c=current();if(!c)return null;return {...clone(normalize(c)),_maxhp:maxhp(c),_maxres:maxres(c)};}
 function attach(){const h=getHero();if(!h){close(false);return;}try{const bridge=frame.contentWindow.avatarLinkedCalculator;if(!bridge)throw Error('calculator');bridge.attach(h);message.textContent='Связан: '+h.name+' · '+h.level+' ур. · сохранение в листе';}catch{message.textContent='Не удалось загрузить калькулятор. Закрой его и попробуй снова.';}}
@@ -19,12 +19,12 @@ window.avatarLinkedHost={
   },
   back:()=>close()
 };
-function open(id){const p=profile();if(!p||!p.chars.some(c=>c.id===id))return;if(overlay){active=id;picker.value=id;attach();return;}
+function open(id){const p=profile();if(!p||!roleChars(p).some(c=>c.id===id))return;if(overlay){active=id;picker.value=id;attach();return;}
   owner=p.id;active=id;priorOverflow=document.body.style.overflow;document.body.style.overflow='hidden';
   overlay=document.createElement('section');overlay.setAttribute('aria-label','Калькулятор персонажа');overlay.style.cssText='position:fixed;inset:0;z-index:1000;background:#ead5a8;display:flex;flex-direction:column';
   const bar=document.createElement('div');bar.style.cssText='display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#f5e3bd;border-bottom:1px solid #ad9368';
   const back=document.createElement('button');back.textContent='← К листу';back.onclick=()=>close();bar.append(back);
-  picker=document.createElement('select');picker.setAttribute('aria-label','Связанный персонаж');picker.style.cssText='width:auto;max-width:min(100%,300px)';for(const c of p.chars)picker.add(new Option(c.name+' · '+c.level+' ур.',c.id));picker.value=id;picker.onchange=()=>{active=picker.value;attach();};bar.append(picker);
+  picker=document.createElement('select');picker.setAttribute('aria-label','Связанный персонаж');picker.style.cssText='width:auto;max-width:min(100%,300px)';for(const c of roleChars(p))picker.add(new Option(c.name+' · '+c.level+' ур.',c.id));picker.value=id;picker.onchange=()=>{active=picker.value;attach();};bar.append(picker);
   const free=document.createElement('button');free.textContent='Свободный калькулятор';free.onclick=()=>{close();document.querySelector('.site-back')?.click();};bar.append(free);
   message=document.createElement('small');message.setAttribute('role','status');message.textContent='Загрузка калькулятора…';bar.append(message);
   frame=document.createElement('iframe');frame.title='Калькулятор связанного персонажа';frame.style.cssText='width:100%;flex:1;min-height:0;border:0';frame.addEventListener('load',()=>{if(overlay)attach();});overlay.append(bar,frame);frame.src='../?linked=1&v=linked1';document.body.append(overlay);
