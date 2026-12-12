@@ -104,12 +104,12 @@ function renderEditor(){
  const area=$('sheet');area.querySelector('button[data-action="delete"]')?.remove();bindSheet();
  if(d.readonly)area.querySelectorAll('input,textarea,select,button').forEach(el=>{if(el.matches('button[data-action="tab"],button[data-action="export"],button[data-action="print"],button[data-cp-choose]'))return;el.disabled=true;});
 }
-function questRecipients(players,assigned=[]){
+function questRecipients(players,assigned=null){
  const set=new Set(assigned||[]);
- return '<fieldset class="campaign-quest-recipients" style="border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0"><legend>Кому назначить</legend><label>Получатели<select name="scope" data-quest-scope><option value="all">Весь отряд</option><option value="selected" '+(set.size?'selected':'')+'>Выбранные игроки</option><option value="private">Только мастер (черновик)</option></select></label><div data-quest-choices '+(set.size?'':'hidden')+'>'+players.map(p=>'<label class="check"><input type="checkbox" name="assignee" value="'+esc(p.user_id)+'" '+(set.has(p.user_id)?'checked':'')+'> '+esc(p.hero?.name?p.hero.name+' · '+p.label:p.label)+'</label>').join('')+(!players.length?'<p class="muted">Пока нет подтверждённых игроков.</p>':'')+'</div></fieldset>';
+ return '<fieldset class="campaign-quest-recipients" style="border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0"><legend>Кому назначить</legend><label>Получатели<select name="scope" data-quest-scope><option value="all">Весь отряд</option><option value="selected" '+(set.size?'selected':'')+'>Выбранные игроки</option><option value="private" '+(assigned!==null&&!set.size?'selected':'')+'>Только мастер (черновик)</option></select></label><div data-quest-choices '+(set.size?'':'hidden')+'>'+players.map(p=>'<label class="check"><input type="checkbox" name="assignee" value="'+esc(p.user_id)+'" '+(set.has(p.user_id)?'checked':'')+'> '+esc(p.hero?.name?p.hero.name+' · '+p.label:p.label)+'</label>').join('')+(!players.length?'<p class="muted">Пока нет подтверждённых игроков.</p>':'')+'</div></fieldset>';
 }
 function questPanel(m,party){
- const players=party.filter(p=>!p.self||!m.master).filter(p=>!(m.master&&p.user_id===owner));
+ const players=party.filter(p=>!(m.master&&p.self));
  const names=ids=>(ids||[]).map(id=>{const p=players.find(x=>x.user_id===id);return p?.hero?.name||p?.label||'Участник';}).join(', ');
  const records=m.records.filter(r=>r.kind==='quests');
  let body=m.master&&!m.archived?card('<h3>Новое задание</h3>'+form('quest_create',field('name','Название')+area('description','Описание')+questRecipients(players),'Назначить задание')):'';
