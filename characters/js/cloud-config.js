@@ -1,3 +1,2 @@
-// Set these values only after the Supabase project and RLS migration are ready.
-// A publishable key is public; never put a secret or service_role key here.
-window.AVATAR_CLOUD = Object.freeze({ url: "", publishableKey: "" });
+// Public client configuration. Never put a secret or service_role key here.
+window.AVATAR_CLOUD = Object.freeze({"url":"https://madtafkvjsdvhbsnqsor.supabase.co","publishableKey":"sb_publishable_e_VPu7EJb9ZxQ8mtehkL4w_ZeZ7LTPP"});
