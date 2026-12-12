@@ -59,10 +59,12 @@ begin
  perform public.avatar_campaign('offer_gold',jsonb_build_object('id',cid,'user_id',q,'quantity',10));
  perform public.avatar_campaign('offer_gold',jsonb_build_object('id',cid,'user_id',q,'quantity',10));
  v:=public.avatar_campaign('view',jsonb_build_object('id',cid));
+ select jsonb_agg(j order by j->>'id') into v from jsonb_array_elements(v->'trades') j where j->>'status'='pending';
+ if jsonb_array_length(v)<>2 then raise exception 'Expected two pending transfers';end if;
  perform set_config('request.jwt.claim.sub',q::text,true);
- perform public.avatar_campaign('accept',jsonb_build_object('id',cid,'trade_id',v->'trades'->0->>'id'));
+ perform public.avatar_campaign('accept',jsonb_build_object('id',cid,'trade_id',v->0->>'id'));
  rejected:=false;
- begin perform public.avatar_campaign('accept',jsonb_build_object('id',cid,'trade_id',v->'trades'->1->>'id'));exception when others then if sqlerrm='INSUFFICIENT_GOLD' then rejected:=true;else raise;end if;end;
+ begin perform public.avatar_campaign('accept',jsonb_build_object('id',cid,'trade_id',v->1->>'id'));exception when others then if sqlerrm='INSUFFICIENT_GOLD' then rejected:=true;else raise;end if;end;
  if not rejected then raise exception 'Overspending concurrent offers allowed';end if;
 end $$;
 rollback;
