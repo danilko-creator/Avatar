@@ -66,6 +66,15 @@ begin
  v:=public.avatar_campaign('view',jsonb_build_object('id',cid));b:=v->'battle';select j into u from jsonb_array_elements(b->'units') j where j->>'id'=enemy;
  h:=public.avatar_campaign('sheet_read',jsonb_build_object('id',cid,'user_id',p));if u->>'hp'<>'24' or h->>'resource'<>'5' then raise exception 'Undo failed';end if;
  perform set_config('request.jwt.claim.sub',p::text,true);
+ -- Calculator state is only committed when the GM approves; mixed dice are resolved by the server.
+ event:=(public.avatar_campaign('combat_propose',args||jsonb_build_object('request_id',gen_random_uuid(),'target_id',enemy,'name','Calculator attack','slot','bonus','effect','damage','cost',1,'effect_dice','1d4+1d6+2','calc',jsonb_build_object('expected_resource',5,'expected_state',null,'state',jsonb_build_object('classId','water','used',2,'moonSpent',0),'recovery',0)))->>'id')::uuid;
+ perform set_config('request.jwt.claim.sub',gm::text,true);
+ perform public.avatar_campaign('combat_approve',args||jsonb_build_object('revision',b->'revision','event_id',event,'outcome','hit','amount',4));
+ v:=public.avatar_campaign('view',jsonb_build_object('id',cid));b:=v->'battle';
+ h:=public.avatar_campaign('sheet_read',jsonb_build_object('id',cid,'user_id',p));if h->>'resource'<>'4' or h#>>'{calcState,used}'<>'2' then raise exception 'Calculator state not committed';end if;
+ perform public.avatar_campaign('combat_undo',args||jsonb_build_object('revision',b->'revision','event_id',event));
+ b:=public.avatar_campaign('view',jsonb_build_object('id',cid))->'battle';
+ perform set_config('request.jwt.claim.sub',p::text,true);
  event:=(public.avatar_campaign('combat_propose',args||jsonb_build_object('request_id',gen_random_uuid(),'target_id',enemy,'name','Effect','slot','action','effect','effect','condition','Slowed','duration',1,'cost',1))->>'id')::uuid;
  perform set_config('request.jwt.claim.sub',gm::text,true);
  perform public.avatar_campaign('combat_approve',args||jsonb_build_object('revision',b->'revision','event_id',event,'outcome','hit'));
