@@ -38,18 +38,6 @@ BOOK.push(
   "itemType": "weapons"
 },
 {
-  "id": "item-rockglove",
-  "element": "items",
-  "title": "Каменные перчатки Дай Ли",
-  "subtitle": "Необычное · Простое рукопашное",
-  "html": "<p>Парные перчатки из отдельных каменных элементов.</p><figure class=\"weaponart\"><img loading=\"lazy\" referrerpolicy=\"no-referrer\" src=\"https://imgix.ranker.com/user_node_img/50119/1002370151/original/1002370151-photo-u1?auto=format&amp;dpr=2&amp;fit=crop&amp;fm=pjpg&amp;q=60&amp;w=500\" alt=\"Каменные перчатки Дай Ли — кадр\" onerror=\"this.hidden=true;this.nextElementSibling.hidden=false\"><div class=\"weaponmissing\" hidden>Кадр недоступен. Проверьте подключение к интернету.</div><figcaption>Легенда об Аанге: Дай Ли (кадр, Ranker) · <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://imgix.ranker.com/user_node_img/50119/1002370151/original/1002370151-photo-u1?auto=format&amp;dpr=2&amp;fit=crop&amp;fm=pjpg&amp;q=60&amp;w=500\">Открыть изображение</a></figcaption></figure><p class=\"booknote\">Справочный источник: <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"https://avatar.fandom.com/wiki/Rock_gloves\">Avatar Wiki — Rock gloves</a>.</p><h2>Характеристики</h2><table><thead><tr><th>Параметр</th><th>Значение</th></tr></thead><tbody><tr><td>Редкость</td><td>Необычное</td></tr><tr><td>Категория</td><td>Простое рукопашное</td></tr><tr><td>Урон</td><td>1к4 дробящий</td></tr><tr><td>Свойства</td><td>Лёгкое, особое</td></tr><tr><td>Досягаемость</td><td>5 фт.</td></tr><tr><td>Дальность</td><td>—</td></tr><tr><td>Вес</td><td>6 фунтов за пару</td></tr><tr><td>Стоимость</td><td>25 зм</td></tr><tr><td>Настройка</td><td>Не требуется</td></tr></tbody></table><h2>Каменный удар</h2><p>Если ваша кость безоружного урона больше к4, используйте её вместо к4; кости не складываются.</p><h2>Переносной источник земли</h2><p>Покоритель земли может использовать элементы на обычной дальности для атак в пределах фактического объёма. Недостающий камень берётся из окружения.</p><h2>Техника Дай Ли</h2><p>Теневой корень может применять точечные захваты конечностей, обезоруживание и ограничители при достаточном количестве элементов. Стоимость, спасброски и поддержание остаются обычными.</p>",
-  "sub": null,
-  "modes": [],
-  "color": "#426b35",
-  "category": "Особое и традиционное оружие",
-  "itemType": "weapons"
-},
-{
   "id": "item-metalplates",
   "element": "items",
   "title": "Металлические пластины",
