@@ -29,7 +29,8 @@ create trigger combat_signal_battle after insert or update on avatar_private.bat
 create trigger combat_signal_npc after insert or update on avatar_private.campaign_npcs for each row execute function avatar_private.combat_signal_trigger();
 create function avatar_private.combat_turn() returns trigger language plpgsql security invoker set search_path='' as $$
 begin
- if new.turn_id is distinct from old.turn_id or new.round is distinct from old.round then
+ if new.turn_id is distinct from old.turn_id or new.round is distinct from old.round or new.status is distinct from old.status then
+  update avatar_private.combat_events set status='expired' where battle_id=new.id and status='pending';
   if new.turn_id='' then new.economy:='{}';
   else new.economy:=jsonb_set(new.economy,array[new.turn_id],jsonb_build_object('action',0,'bonus',0,'reaction',0,'move',0),true);end if;
   if new.round>old.round then
@@ -96,7 +97,7 @@ begin
   select * into b from avatar_private.battles where campaign_id=cid and id=(args->>'battle_id')::uuid and status='finished';
   if not found or (not gm and not exists(select 1 from jsonb_array_elements(b.units) j where j->>'user_id'=me::text)) then raise exception 'ACCESS_DENIED';end if;
   select coalesce(jsonb_agg(v order by created_at desc),'[]') into result from (select created_at,case when gm then to_jsonb(ev)-'undo_data'-'actor'-'request_id' when ev.kind='roll' then jsonb_build_object('kind','roll','status',ev.status,'round',ev.round,'payload',ev.payload) else jsonb_build_object('kind',ev.kind,'status',ev.status,'round',ev.round,'payload',case when ev.actor=me then ev.payload-'private_result' else '{}'::jsonb end) end v from avatar_private.combat_events ev where battle_id=b.id and (gm or (not ev.hidden and (ev.kind='roll' or ev.actor=me or (ev.kind='proposal' and ev.status in ('approved','undone'))))) order by created_at desc limit 200)x;
-  return jsonb_build_object('name',b.name,'round',b.round,'events',result,'log',case when gm then b.log else '[]'::jsonb end);
+  return jsonb_build_object('id',b.id,'name',b.name,'round',b.round,'events',result,'log',case when gm then b.log else '[]'::jsonb end,'participants',case when gm then coalesce((select jsonb_agg(jsonb_build_object('user_id',j->>'user_id','name',coalesce(avatar_private.battle_hero(cid,j)->>'name','Игрок'))) from jsonb_array_elements(b.units) j where j->>'kind'='player'),'[]') else '[]'::jsonb end);
  end if;
  if archived then raise exception 'CAMPAIGN_ARCHIVED';end if;
  select * into b from avatar_private.battles where campaign_id=cid and id=(args->>'battle_id')::uuid for update;
@@ -171,7 +172,10 @@ begin
  if e.payload->>'effect'<>'none' and t is null then raise exception 'INVALID_TARGET';end if;
  a:=avatar_private.combat_unit(cid,u);if t is not null then z:=avatar_private.combat_unit(cid,t);end if;
  slot:=e.payload->>'slot';typ:=e.payload->>'effect';cost:=avatar_private.battle_int(e.payload->'cost',0,0,9999);amount:=avatar_private.battle_int(args->'amount',avatar_private.battle_int(e.payload->'amount',0,0,9999),0,9999);
- if args->>'outcome'='miss' then amount:=0;typ:='none';elsif args->>'outcome'='auto' and e.payload?'attack' and t is not null and (e.payload#>>'{attack,total}')::integer<(z->>'ac')::integer then amount:=0;typ:='none';end if;
+ if args->>'outcome'='miss' then amount:=0;typ:='none';elsif args->>'outcome'='auto' and e.payload?'attack' and t is not null then
+  if e.payload#>>'{attack,dice}' like '1d20%' and (e.payload#>>'{attack,rolls,0}')::integer=20 then null;
+  elsif (e.payload#>>'{attack,dice}' like '1d20%' and (e.payload#>>'{attack,rolls,0}')::integer=1) or (e.payload#>>'{attack,total}')::integer<(z->>'ac')::integer then amount:=0;typ:='none';end if;
+ end if;
  if slot not in ('reaction','free') and e.actor<>me and b.turn_id<>e.unit_id then raise exception 'NOT_YOUR_TURN';end if;
  if (a->>'hp')::integer<=0 and e.actor<>me then raise exception 'INVALID_COMBAT_ACTION';end if;
  ec:=coalesce(b.economy->e.unit_id,'{"action":0,"bonus":0,"reaction":0,"move":0}');
