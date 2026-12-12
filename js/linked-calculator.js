@@ -1,4 +1,15 @@
 'use strict';
+
+function combatFormula(r){
+ const groups=new Map();for(const d of r.ds||[]){if(!Number.isInteger(d.count)||d.count<1||![4,6,8,10,12,20,100].includes(d.die))continue;groups.set(d.die,(groups.get(d.die)||0)+d.count);}
+ const spec=[...groups].map(([die,count])=>count+'d'+die).join('+');const bonus=Number(r.bonus)||0;
+ return spec?spec+(bonus>0?'+'+bonus:bonus<0?String(bonus):''):'';
+}
+function combatDraftInfo(r){
+ const title=active?.name||'Манипуляция',healing=/лечени|исцелени|восстановление хитов/i.test(title),formula=combatFormula(r);
+ return {name:title,slot:'action',effect:formula?(healing?'heal':'damage'):'none',effect_dice:formula,amount:formula?0:Math.max(0,Number(r.bonus)||0),cost:Math.max(0,Number(r.cost)||0),notes:r.rerollWeapon||r.rollCap!==undefined?'Особый переброс или ограничение результата: мастер проверяет вручную.':''};
+}
+
 if(linkedFrame)(()=>{
   let host;try{host=parent.avatarLinkedHost;}catch{return;}if(!host)return;
   let linked=null,moonSpent=0,baseResource=0,baseMax=0,busy=false,lastPatch='';
@@ -29,7 +40,7 @@ if(linkedFrame)(()=>{
   function syncSpent(){if(linked)s.spent=baseMax-baseResource+Math.min(moonSpent,ctx().moon||0);}
   function statePatch(){const t={classId:s.e,moonSpent};for(const k of stateKeys)if(s[k]!==undefined)t[k]=copy(s[k]);return {resource:baseResource,shorts:s.shorts,calcState:t};}
   function persist(extra={}){
-    if(!linked||busy)return;const patch={...statePatch(),...extra},serialized=JSON.stringify(patch);
+    if(!linked||busy||host.combatContext?.()?.unit)return;const patch={...statePatch(),...extra},serialized=JSON.stringify(patch);
     if(serialized===lastPatch)return;
     if(host.commit(linked.id,patch))lastPatch=serialized;
     else $('linkedStatus').insertAdjacentHTML('beforeend','<p class="warning">Сохранение не подтверждено. Вернись в лист и проверь статус.</p>');
@@ -38,7 +49,7 @@ if(linkedFrame)(()=>{
     $('tabs').querySelectorAll('button').forEach(b=>b.disabled=true);
     $('character').querySelectorAll('[data-key]').forEach(el=>{if(!['phase','cold','eclipse','school'].includes(el.dataset.key))el.disabled=true;});
     $('linkedStatus').innerHTML='<div class="chip">Связанный герой: <b>'+esc(linked.name)+'</b> · '+linked.level+' ур.</div><small>Параметры из листа. Основной ресурс: '+baseResource+' / '+baseMax+(c.moon?' · Лунный: '+Math.max(0,c.moon-moonSpent)+' / '+c.moon:'')+'.</small><div class="actions" style="margin:8px 0"><button id="linkedBack">К листу персонажа</button></div>';
-    $('linkedBack').onclick=()=>host.back();
+    $('linkedBack').onclick=()=>host.back();const inBattle=!!host.combatContext?.()?.unit;$('apply').textContent=inBattle?'Передать в бой':'Учесть расход';if(inBattle){for(const key of ['rest','shortRest','capstone','resetRound'])$(key).disabled=true;$('linkedStatus').insertAdjacentHTML('beforeend','<p class="booknote">В бою расход и классовые эффекты применяются после подтверждения мастером. Ход сбрасывается сервером.</p>');}
   }
   save=function(){if(linked&&!busy)persist();};
   render=function(){if(linked&&!busy)syncSpent();originalRender();lockedUI();};
@@ -47,6 +58,7 @@ if(linkedFrame)(()=>{
   for(const id of ['apply','rest','shortRest','capstone','resetRound']){
     const el=$(id),fn=el.onclick;el.onclick=function(e){if(!linked)return;if(el.disabled)return;const r=id==='apply'?current:null,oldShorts=s.shorts,oldCap=s.capUsed,oldMoon=ctx().moon||0;
       if(id==='apply'&&(!r||r.errors.length||r.cost<0||r.load<0))return;
+      if(host.combatContext?.()?.unit){if(id!=='apply')return;const saved=copy(s),beforeBase=baseResource,beforeMoon=moonSpent,hero=host.getHero();if(!hero)return;let proposal;busy=true;try{fn.call(this,e);applyCost(r.cost,r.recovery,oldMoon);proposal={...combatDraftInfo(r),cost:Math.max(0,beforeBase-baseResource),calc:{expected_resource:hero.resource,expected_state:hero.calcState??null,state:statePatch().calcState,recovery:Math.max(0,baseResource-beforeBase)}};}finally{s=saved;baseResource=beforeBase;moonSpent=beforeMoon;syncSpent();update();busy=false;}if(!host.propose?.(proposal))$('linkedStatus').insertAdjacentHTML('beforeend','<p class="warning">Не удалось передать расчёт. Обнови лист и повтори.</p>');return;}
       busy=true;try{fn.call(this,e);}finally{busy=false;}
       const extra={};
       if(id==='apply')applyCost(r.cost,r.recovery,oldMoon);
@@ -71,6 +83,7 @@ if(campaignCalcFrame){
   document.querySelector('main > header').hidden=true;
   document.querySelector('main > footer').hidden=true;
   document.querySelector('.appnav').hidden=true;
+  const send=document.createElement('button');send.type='button';send.textContent='Передать расчёт в бой';send.onclick=()=>{if(!current||current.errors.length)return;try{if(parent.avatarCampaignCombat?.draft(combatDraftInfo(current)))parent.avatarCampaignCalculator?.close();else $('rollout').textContent='Нет активного сражения или доступного участника.';}catch{$('rollout').textContent='Не удалось передать расчёт.';}};$('apply').after(send);
   $('linkedStatus').innerHTML='<p class="booknote">Свободный калькулятор кампании. Расчёты не изменяют листы персонажей.</p>';
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){try{parent.avatarCampaignCalculator?.close();}catch{}}});
 }
