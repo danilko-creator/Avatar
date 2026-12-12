@@ -98,20 +98,20 @@ begin
  end if;
  if action in ('battle_ability_add','battle_ability_remove') then n:=n||jsonb_build_object('npcCombatActions',u->'actions');end if;
  if n is distinct from prior then perform avatar_private.battle_npc_store(cid,u->>'npc_id',n);end if;
- if (action='battle_update' and (u->'revealed' is distinct from before_unit->'revealed' or u->'facts' is distinct from before_unit->'facts')) or action='battle_ability_remove' then
+ if (action='battle_update' and (u->'revealed' is distinct from before_unit->'revealed' or u->'facts' is distinct from before_unit->'facts' or u?'npcFactSubmitted')) or action='battle_ability_remove' then
   select * into cfg from avatar_private.campaign_npcs where campaign_id=cid and npc_id=u->>'npc_id';
   select coalesce(array_agg(distinct case j when 'description' then 'appearance' when 'classId' then 'class' else j end),'{}') into changed_fields from jsonb_array_elements_text(u->'revealed') j where j<>'initiative';
   -- Removal of a hidden ability must not reveal or reset a hidden NPC.
   if action='battle_ability_remove' then
    select coalesce(array_agg(f),'{}') into changed_fields from unnest(coalesce(cfg.fields,'{}')) f where f not like 'action:%' or exists(select 1 from jsonb_array_elements(u->'actions') j where f='action:'||(j->>'id'));
   end if;
-  saved_facts:=case when action='battle_update' and (coalesce(cfg.visible,false) or u->'facts' is distinct from before_unit->'facts') then coalesce(u->'facts','[]') when action='battle_update' then coalesce((select jsonb_agg(j||jsonb_build_object('visible',false) order by pos) from jsonb_array_elements(coalesce(u->'facts','[]')) with ordinality x(j,pos)),'[]') else coalesce(cfg.facts,'[]') end;
+  saved_facts:=case when action='battle_update' and (coalesce(cfg.visible,false) or u?'npcFactSubmitted' or u->'facts' is distinct from before_unit->'facts') then coalesce(u->'facts','[]') when action='battle_update' then coalesce((select jsonb_agg(j||jsonb_build_object('visible',false) order by pos) from jsonb_array_elements(coalesce(u->'facts','[]')) with ordinality x(j,pos)),'[]') else coalesce(cfg.facts,'[]') end;
   insert into avatar_private.campaign_npcs(campaign_id,npc_id,visible,fields,facts)
   values(cid,u->>'npc_id',case when action='battle_ability_remove' then coalesce(cfg.visible,false) else coalesce(cfg.visible,false) or cardinality(changed_fields)>0 or exists(select 1 from jsonb_array_elements(saved_facts) j where j->'visible'='true'::jsonb) end,changed_fields,saved_facts)
   on conflict(campaign_id,npc_id) do update set fields=excluded.fields,visible=excluded.visible,facts=excluded.facts;
  end if;
- return avatar_private.battle_npc_live(cid,u);
-end $$;
+ return avatar_private.battle_npc_live(cid,u-'npcFactSubmitted');
+end $;
 revoke all on function avatar_private.battle_npc_record(uuid,text),avatar_private.battle_npc_stats(jsonb),avatar_private.battle_npc_fields(text[]),avatar_private.battle_npc_live(uuid,jsonb),avatar_private.battle_npc_store(uuid,text,jsonb),avatar_private.battle_npc_link(uuid,jsonb,text,jsonb),avatar_private.battle_npc_write(uuid,jsonb,jsonb,text) from public,anon,authenticated;
 create or replace function avatar_private.npc_public(public_id uuid,npc jsonb,fields text[],facts jsonb) returns jsonb
 language plpgsql stable security invoker set search_path='' as $$
@@ -290,7 +290,7 @@ begin
    elsif k='factVisibility' and u?'npc_id' and jsonb_typeof(patch->k)='array' then
     if jsonb_array_length(patch->k)<>jsonb_array_length(coalesce(u->'facts','[]')) or exists(select 1 from jsonb_array_elements(patch->k) j where jsonb_typeof(j)<>'boolean') then raise exception 'INVALID_NPC_CONFIG';end if;
     select coalesce(jsonb_agg(j||jsonb_build_object('visible',patch->k->((pos-1)::integer)) order by pos),'[]') into fields from jsonb_array_elements(coalesce(u->'facts','[]')) with ordinality x(j,pos);
-    u:=jsonb_set(u,'{facts}',fields,true);
+    u:=jsonb_set(u,'{facts}',fields,true)||jsonb_build_object('npcFactSubmitted',true);
    elsif k='revealed' and jsonb_typeof(patch->k)='array' then
     if jsonb_array_length(patch->k)>130 then raise exception 'INVALID_BATTLE_UNIT';end if;
     select coalesce(jsonb_agg(distinct j),'[]') into fields from jsonb_array_elements_text(patch->k) j where j in ('name','portrait','description','classId','level','health','resource','ac','initiative','conditions','stat:str','stat:dex','stat:con','stat:int','stat:wis','stat:cha','nation','occupation','location','attitude') or exists(select 1 from jsonb_array_elements(u->'actions') acts(value) where j='action:'||(acts.value->>'id'));
