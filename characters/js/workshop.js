@@ -84,8 +84,14 @@ document.addEventListener('click',onAction);
 const prevRoleNav=roleNav;roleNav=function(){prevRoleNav();if(!profile()||workspace==='player')return;const row=roleRoot.querySelector('.master-tabs'),note=row?.querySelector('span');if(note)note.remove();if(!row)return;for(const [m,meta] of Object.entries(modes)){const b=document.createElement('button');b.id='master-'+m;b.textContent=meta.label+' · '+list(m).length;b.setAttribute('aria-pressed',String(workspace===m));b.onclick=()=>switchMode(m);row.append(b);}};
 const prevRender=render;render=function(){if(lastOwner!==db.active){lastOwner=db.active;search='';message='';undo.clear();selections.clear();}if(activeMode()&&profile()){renderWorkshop();roleNav();}else prevRender();};
 const prevSwitch=switchMode;switchMode=function(m){search='';message='';selectedTarget='';prevSwitch(m);};
-const oldInventory=inventoryTab;inventoryTab=function(c){return oldInventory(c)+(c.inventory.some(i=>i.customDefinition)?'<div class="section"><h2>Карточки предметов мастера</h2>'+c.inventory.filter(i=>i.customDefinition).map(i=>'<details class="feature"><summary>'+esc(i.name)+' · '+i.qty+' шт.</summary>'+itemInfo(normItem(i.customDefinition))+'</details>').join('')+'</div>':'');};
-const oldPrint=preparePrint;window.removeEventListener('beforeprint',oldPrint);preparePrint=function(){oldPrint();const c=char();if(c?.inventory?.some(i=>i.customDefinition))$('printRoot').insertAdjacentHTML('beforeend','<section class="print-section"><h2>Предметы мастера</h2>'+c.inventory.filter(i=>i.customDefinition).map(i=>'<h3>'+esc(i.name)+'</h3>'+itemInfo(normItem(i.customDefinition))).join('')+'</section>');};window.addEventListener('beforeprint',preparePrint);
-return {normalize:(mode,x)=>normalizers[mode](x),test:{normUnit,normEncounter,normCreature,normItem,rollDice,sorted,nextTurn,beastTemplate,itemTemplate,heroUnit,companionUnit,unitFromCreature,list,sources,changeHp,create,replaceRecord}};
+return {normalize:(mode,x)=>normalizers[mode](x),renderGranted(x,printing=false){
+ const raw=x?.customDefinition;if(!raw||typeof raw!=='object'||Array.isArray(raw))return '<p class="muted mini">Характеристики предмета отсутствуют.</p>';
+ const item=normItem(raw);
+ // Never display private GM notes. The snapshot belongs to the recipient.
+ const info=itemInfo(item,false);
+ return printing?'<div class="granted-item-card">'+info+'</div>':'<details class="feature granted-item-card" open><summary>Характеристики и свойства</summary>'+info+'</details>';
+},test:{normUnit,normEncounter,normCreature,normItem,rollDice,sorted,nextTurn,beastTemplate,itemTemplate,heroUnit,companionUnit,unitFromCreature,list,sources,changeHp,create,replaceRecord}};
 })();
 function normalizeWorkshopRecord(mode,x){return W.normalize(mode,x);}
+
+function renderGrantedItem(x,printing=false){return W.renderGranted(x,printing);}
