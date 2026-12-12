@@ -27,15 +27,15 @@ create function avatar_private.combat_signal_trigger() returns trigger language 
 begin perform avatar_private.combat_signal(new.campaign_id);return new;end $$;
 create trigger combat_signal_battle after insert or update on avatar_private.battles for each row execute function avatar_private.combat_signal_trigger();
 create trigger combat_signal_npc after insert or update on avatar_private.campaign_npcs for each row execute function avatar_private.combat_signal_trigger();
-create function avatar_private.combat_sheet_signal() returns trigger language plpgsql security definer set search_path='' as $
+create function avatar_private.combat_sheet_signal() returns trigger language plpgsql security definer set search_path='' as $$
 declare c uuid;
 begin
  if new.characters is distinct from old.characters then
   for c in select distinct b.campaign_id from avatar_private.battles b join avatar_private.members m on m.campaign_id=b.campaign_id where m.user_id=new.owner and m.status='approved' and b.status='active' order by b.campaign_id loop perform avatar_private.combat_signal(c);end loop;
  end if;return new;
-end $;
+end $$;
 create trigger combat_signal_sheet after update of characters on public.avatar_character_sheets for each row execute function avatar_private.combat_sheet_signal();
-create function avatar_private.combat_turn() returns trigger language plpgsql security invoker set search_path='' as $
+create function avatar_private.combat_turn() returns trigger language plpgsql security invoker set search_path='' as $$
 declare u jsonb; n jsonb; st jsonb;
 begin
  if new.turn_id is distinct from old.turn_id or new.round is distinct from old.round or new.status is distinct from old.status then
