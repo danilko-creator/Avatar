@@ -13,7 +13,7 @@ window.AvatarTableMap=(()=>{
  function mount(host,api){
   host.innerHTML='<div class="vtt-map"><canvas aria-label="Интерактивная карта"></canvas><div class="vtt-map-tools"><button data-map="minus" title="Отдалить">−</button><span data-map-zoom>100%</span><button data-map="plus" title="Приблизить">+</button><button data-map="center">Центр</button><button data-map="place">+ Фишка</button><button data-map="settings">Карта ⚙</button></div><div class="vtt-map-config" hidden></div><div class="vtt-map-hint">Колесо — масштаб · пустое поле — перемещение · перетащи свою фишку</div><div class="vtt-map-status" role="status">Подключение к карте…</div></div>';
   const wrap=host.firstElementChild,canvas=wrap.querySelector('canvas'),ctx=canvas.getContext('2d'),cfg=wrap.querySelector('.vtt-map-config'),status=wrap.querySelector('.vtt-map-status'),zoomText=wrap.querySelector('[data-map-zoom]');
-  let state={grid:'square',tokens:[],image_version:-1,revision:0,image_x:0,image_y:0,image_w:20,image_h:15},cam={x:0,y:0,z:1},w=1,h=1,dpr=1,gesture=null,pending=false,disposed=false,req=0,pic=null,picVersion=-1,portraitCache=new Map(),placing=null,editingImage=false,raf=0;
+  let state={grid:'square',tokens:[],image_version:-1,revision:0,image_x:0,image_y:0,image_w:20,image_h:15},cam={x:0,y:0,z:1},w=1,h=1,dpr=1,gesture=null,pending=false,disposed=false,req=0,pic=null,picVersion=-1,portraitCache=new Map(),placing=null,editingImage=false,configMode='settings',raf=0;
   const logical=(x,y)=>({x:(x-cam.x)/(unit*cam.z),y:(y-cam.y)/(unit*cam.z)}),screen=(x,y)=>({x:cam.x+x*unit*cam.z,y:cam.y+y*unit*cam.z});
   const point=e=>{const r=canvas.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top};};
   const schedule=()=>{if(!disposed&&!raf)raf=requestAnimationFrame(()=>{raf=0;draw();});};
@@ -38,7 +38,7 @@ window.AvatarTableMap=(()=>{
    }
    zoomText.textContent=Math.round(cam.z*100)+'%';
   }
-  function update(next){if(!next||disposed)return;const old=state;state={...old,...next};if(Object.hasOwn(next,'image')&&next.image_version!==picVersion){picVersion=next.image_version;pic=null;const v=picVersion,url=safeImage(next.image);if(url)loadImage(url,im=>{if(v===picVersion)pic=im;});}schedule();if(!cfg.hidden&&!cfg.contains(document.activeElement)&&!gesture)renderConfig();}
+  function update(next){if(!next||disposed)return;const old=state;state={...old,...next};if(Object.hasOwn(next,'image')&&next.image_version!==picVersion){picVersion=next.image_version;pic=null;const v=picVersion,url=safeImage(next.image);if(url)loadImage(url,im=>{if(v===picVersion){pic=im;if(!cfg.hidden&&configMode==='settings')renderConfig();}});}schedule();if(!cfg.hidden&&configMode==='settings'&&!cfg.contains(document.activeElement)&&!gesture&&old.revision!==state.revision)renderConfig();}
   async function refresh(){if(disposed||pending||gesture)return;const seq=++req;try{const data=await api.call('map_view',{image_version:picVersion});if(!disposed&&seq===req&&!pending&&!gesture){update(data);status.textContent=api.archived()?'Архив · только просмотр':'Карта синхронизирована';}}catch(e){if(!disposed)status.textContent='Карта недоступна · '+(e.message||'ошибка');}}
   async function mutate(action,args){if(disposed||pending||api.archived())return;pending=true;++req;status.textContent='Сохранение карты…';try{update(await api.call(action,{...args,image_version:picVersion}));status.textContent='Карта синхронизирована';}catch(e){status.textContent=e.message?.includes('MAP_CONFLICT')?'Карта изменилась. Повтори действие.':e.message||'Ошибка сохранения';}finally{pending=false;await refresh();}}
   function setZoom(next,p={x:w/2,y:h/2}){const world=logical(p.x,p.y);cam.z=clamp(next,.2,3.5);cam.x=p.x-world.x*unit*cam.z;cam.y=p.y-world.y*unit*cam.z;schedule();}
@@ -55,7 +55,7 @@ window.AvatarTableMap=(()=>{
   canvas.addEventListener('pointerup',e=>end(e));canvas.addEventListener('pointercancel',e=>end(e,true));canvas.addEventListener('lostpointercapture',e=>end(e,true));canvas.addEventListener('contextmenu',e=>e.preventDefault());
   canvas.addEventListener('dblclick',e=>{const t=hit(point(e));if(t)api.openToken?.(t);});
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};
-  function renderConfig(){
+  function renderConfig(){configMode='settings';
    cfg.replaceChildren();const gm=api.master(),title=el('strong','Настройка карты');cfg.append(title);
    const close=el('button','Закрыть');close.onclick=()=>{cfg.hidden=true;editingImage=false;schedule();};cfg.append(close);
    if(!gm){cfg.append(el('p',state.grid==='hex'?'Гексагональная сетка':'Квадратная сетка'));return;}
@@ -64,11 +64,11 @@ window.AvatarTableMap=(()=>{
    if(state.image_version>0&&pic){const dimensions={};for(const [k,label,key] of [['x','X','image_x'],['y','Y','image_y'],['w','Ширина в клетках','image_w'],['h','Высота в клетках','image_h']]){const l=el('label',label),i=el('input');i.type='number';i.step='.25';i.value=state[key];dimensions[k]=i;l.append(i);cfg.append(l);}
     const apply=el('button','Применить размер');apply.onclick=()=>mutate('map_image_transform',{revision:state.revision,...Object.fromEntries(Object.entries(dimensions).map(([k,v])=>[k,Number(v.value)]))});const move=el('button',editingImage?'Закончить настройку':'Подогнать на карте');move.onclick=()=>{editingImage=!editingImage;renderConfig();schedule();};const remove=el('button','Удалить фон');remove.onclick=()=>{if(confirm('Удалить изображение карты?'))mutate('map_image',{image:'',revision:state.revision,x:0,y:0,w:20,h:15});};for(const b of [apply,move,remove]){b.disabled=api.archived();cfg.append(b);}}
   }
-  function placePanel(){cfg.hidden=false;cfg.replaceChildren(el('strong','Фишки персонажей'));const close=el('button','Закрыть');close.onclick=()=>{cfg.hidden=true;placing=null;canvas.style.cursor='grab';};cfg.append(close);
+  function placePanel(){configMode='place';editingImage=false;schedule();cfg.hidden=false;cfg.replaceChildren(el('strong','Фишки персонажей'));const close=el('button','Закрыть');close.onclick=()=>{cfg.hidden=true;placing=null;canvas.style.cursor='grab';};cfg.append(close);
    for(const subject of api.subjects()){const token=state.tokens.find(t=>t.kind===subject.kind&&t.subject===subject.subject);const button=el('button',(token?'Убрать: ':'Разместить: ')+subject.name);button.disabled=api.archived();button.onclick=()=>{if(token){mutate('map_remove',{token_id:token.id,revision:token.revision});cfg.hidden=true;}else{placing={kind:subject.kind,subject:subject.subject};cfg.hidden=true;canvas.style.cursor='crosshair';status.textContent='Нажми на клетку для размещения фишки';}};cfg.append(button);}
    if(!api.subjects().length)cfg.append(el('p','Сначала привяжи персонажа к кампании.'));
   }
-  wrap.addEventListener('click',e=>{const a=e.target.closest('[data-map]')?.dataset.map;if(a==='plus')setZoom(cam.z*1.2);if(a==='minus')setZoom(cam.z/1.2);if(a==='center'){cam.x=w/2;cam.y=h/2;cam.z=1;schedule();}if(a==='settings'){cfg.hidden=!cfg.hidden;if(!cfg.hidden)renderConfig();else{editingImage=false;schedule();}}if(a==='place'){if(!pending)placePanel();}});
+  wrap.addEventListener('click',e=>{const a=e.target.closest('[data-map]')?.dataset.map;if(a==='plus')setZoom(cam.z*1.2);if(a==='minus')setZoom(cam.z/1.2);if(a==='center'){cam.x=w/2;cam.y=h/2;cam.z=1;schedule();}if(a==='settings'){cfg.hidden=configMode==='settings'?!cfg.hidden:false;if(!cfg.hidden)renderConfig();else{editingImage=false;schedule();}}if(a==='place'){if(!pending)placePanel();}});
   const timer=setInterval(refresh,4000);resize();refresh();return {refresh,dispose(){disposed=true;++req;clearInterval(timer);observer.disconnect();cancelAnimationFrame(raf);host.replaceChildren();}};
  }
  return {mount,snap};
