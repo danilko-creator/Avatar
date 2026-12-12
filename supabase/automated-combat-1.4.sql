@@ -76,7 +76,7 @@ create function avatar_private.combat_view(cid uuid,me uuid,gm boolean) returns 
 declare b avatar_private.battles%rowtype; archive jsonb; ev jsonb; econ jsonb; effects jsonb;
 begin
  select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at desc),'[]') into archive from
- (select id,name,location,round,created_at from avatar_private.battles b where campaign_id=cid and status='finished' and (gm or exists(select 1 from jsonb_array_elements(b.units) j where j->>'user_id'=me::text)) order by created_at desc limit 100)x;
+ (select id,name,location,round,created_at from avatar_private.battles ab where campaign_id=cid and status='finished' and (gm or exists(select 1 from jsonb_array_elements(ab.units) j where j->>'user_id'=me::text)) order by created_at desc limit 100)x;
  select * into b from avatar_private.battles where campaign_id=cid and status='active' order by created_at desc limit 1;
  if not found or (not gm and not exists(select 1 from jsonb_array_elements(b.units) j where j->>'user_id'=me::text)) then return jsonb_build_object('archive',archive);end if;
  select coalesce(jsonb_object_agg(key,value),'{}') into econ from jsonb_each(b.economy) where gm or key='p:'||me;
@@ -95,7 +95,7 @@ begin
  if action='combat_archive' then
   select * into b from avatar_private.battles where campaign_id=cid and id=(args->>'battle_id')::uuid and status='finished';
   if not found or (not gm and not exists(select 1 from jsonb_array_elements(b.units) j where j->>'user_id'=me::text)) then raise exception 'ACCESS_DENIED';end if;
-  select coalesce(jsonb_agg(v order by created_at desc),'[]') into result from (select created_at,case when gm then to_jsonb(e)-'undo_data'-'actor'-'request_id' when e.kind='roll' then jsonb_build_object('kind','roll','status',e.status,'round',e.round,'payload',e.payload) else jsonb_build_object('kind',e.kind,'status',e.status,'round',e.round,'payload',case when e.actor=me then e.payload-'private_result' else '{}'::jsonb end) end v from avatar_private.combat_events e where battle_id=b.id and (gm or (not e.hidden and (e.kind='roll' or e.actor=me or (e.kind='proposal' and e.status in ('approved','undone'))))) order by created_at desc limit 200)x;
+  select coalesce(jsonb_agg(v order by created_at desc),'[]') into result from (select created_at,case when gm then to_jsonb(ev)-'undo_data'-'actor'-'request_id' when ev.kind='roll' then jsonb_build_object('kind','roll','status',ev.status,'round',ev.round,'payload',ev.payload) else jsonb_build_object('kind',ev.kind,'status',ev.status,'round',ev.round,'payload',case when ev.actor=me then ev.payload-'private_result' else '{}'::jsonb end) end v from avatar_private.combat_events ev where battle_id=b.id and (gm or (not ev.hidden and (ev.kind='roll' or ev.actor=me or (ev.kind='proposal' and ev.status in ('approved','undone'))))) order by created_at desc limit 200)x;
   return jsonb_build_object('name',b.name,'round',b.round,'events',result,'log',case when gm then b.log else '[]'::jsonb end);
  end if;
  if archived then raise exception 'CAMPAIGN_ARCHIVED';end if;
