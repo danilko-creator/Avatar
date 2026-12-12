@@ -273,10 +273,10 @@ function combatEvents(events,b,m,interactive=false){
   const dice=x=>x?esc(x.dice)+': '+esc((x.rolls||[]).join(' + '))+' → <b>'+esc(x.total)+'</b>':'';
   let body='<div class="row between"><b>'+esc(combatLabels[e.kind]||e.kind)+(p.name?' · '+esc(p.name):'')+'</b><small>'+esc(combatLabels[e.status]||e.status)+'</small></div><small>Раунд '+esc(e.round)+(e.hidden?' · Скрыто':'')+'</small>';
   if(actor)body+='<p>'+esc(combatUnitLabel(actor,m))+(target?' → '+esc(combatUnitLabel(target,m)):'')+'</p>';
-  if(e.kind==='roll')body+='<p>'+dice(p)+'</p>';
+  if(e.kind==='roll')body+='<p>'+(p.label?esc(p.label)+' · ':'')+dice(p)+'</p>';
   if(e.kind==='proposal'&&Object.hasOwn(p,'cost'))body+='<p>Ресурс: '+esc(p.cost)+(p.recovery?' · Восстановление: '+esc(p.recovery):'')+' · '+esc(({damage:'Урон',heal:'Лечение',effect:'Эффект',none:'Без воздействия'})[p.effect])+' · '+esc(p.amount)+(p.condition?' · '+esc(p.condition)+' ('+esc(p.duration)+' р.)':'')+'</p>'+(p.attack?'<p>Атака: '+dice(p.attack)+'</p>':'')+(p.effect_roll?'<p>Воздействие: '+dice(p.effect_roll)+'</p>':'')+(m.master&&p.private_result?'<small>Применено: '+esc(p.private_result.amount)+'</small>':'');
   if(e.kind==='reward'&&m.master)body+='<p>Опыт: '+esc(p.xp)+' · монеты: '+esc(p.gold)+(p.item_id?' · предмет выдан':'')+'</p>';
-  if(interactive&&m.master&&e.status==='pending')body+=form('battle_auto_approve',hidden('event_id',e.id)+hidden('revision',b.revision)+combatNum('amount','Итоговое значение',p.amount||0)+selectField('outcome','Результат',[['auto','По броску и КД'],['hit','Применить вручную'],['miss','Промах / без эффекта']]),'Подтвердить')+btn('Отклонить','combat-reject',e.id);
+  if(interactive&&m.master&&e.status==='pending')body+=form('battle_auto_approve',hidden('event_id',e.id)+hidden('revision',b.revision)+combatNum('amount','Итоговое значение',p.amount||0)+selectField('outcome','Результат',[['auto','По броску и КД'],['hit','Применить вручную'],['miss','Промах / без эффекта']])+(p.effect==='effect'?'<label class="check"><input type="checkbox" name="public_effect"> Показать состояние игрокам</label>':''),'Подтвердить')+btn('Отклонить','combat-reject',e.id);
   if(interactive&&m.master&&e.status==='approved'&&e.kind==='proposal'&&Number(e.applied_revision)===Number(b.revision))body+=btn('Отменить это действие','combat-undo',e.id);
   return card(body);
  });
@@ -319,6 +319,7 @@ function submitCombat(f,args){
 }
 window.avatarCampaignCombat={
  context(){const b=model?.battle;if(!ready()||section!=='Сражения'||model.archived||b?.status!=='active'||!b.turn_id)return null;const unit=editor?b.units.find(u=>u.kind==='player'&&u.user_id===editor.user):model.master?b.units.find(u=>u.id===b.turn_id):b.units.find(u=>u.kind==='player'&&u.user_id===owner);return {battle:b.id,unit:unit?.id||null,linked:!!editor,paused:!!b.paused};},
+ async roll(dice,label=''){const context=this.context();if(!context?.unit||!context.linked||busy)throw Error('Бой обновляется. Повтори бросок.');if(!(await flushEditor()))throw Error('Не удалось сохранить лист.');const res=await cloud().call('combat_roll',{id:cid,battle_id:context.battle,unit_id:context.unit,request_id:combatRequest(),dice,label,hidden:model.master&&confirm('Скрыть бросок от игроков?')});if(!res?.roll)throw Error('Не удалось получить бросок');refreshCampaign();return res.roll;},
  draft(info){const context=this.context();if(!context?.unit||context.paused||busy|| (info.calc&&!context.linked))return false;combatDraft={...info,battle:context.battle,unit_id:context.unit,request_id:combatRequest()};const show=()=>{if(!ready()||model?.battle?.id!==context.battle)return;paint();root.querySelector('[data-combat-proposal]')?.scrollIntoView({block:'center',behavior:'smooth'});notify('Расчёт перенесён. Выбери цель и отправь мастеру.');};if(editor){closeEditor().then(ok=>{if(ok)show();else combatDraft=null;});}else show();return true;}
 };
 function battlePanel(m,party){
