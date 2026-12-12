@@ -7,7 +7,7 @@ if(linkedFrame)(()=>{
   const combatKeys=['used','capUsed','discountUsed','metalDiscount','lavaDiscount','surgeUses','healUsed','toughUsed','fanUsed','avRounds','avUses','avForm','avFlags','avSpiritRounds','avFlash','avFireUsed'];
   const stateKeys=[...combatKeys,'phase','cold','eclipse','school','mode','values'];
   const integer=(x,min,max)=>Math.max(min,Math.min(max,Math.floor(Number(x)||0)));
-  const modFor=(h,k)=>Math.floor((Number(h.stats[k])-10)/2);
+  const modFor=(h,k)=>AvatarRules.mod(h.stats[k]);
   const subIndex=(h,id,cl)=>h.level>=3&&typeof id==='string'&&new RegExp('^'+cl+'-[0-4]$').test(id)?Number(id.slice(-1)):-1;
   function buildState(h){
     const t=h.calcState?.classId===h.classId?h.calcState:{},state=copy(defaultState);
@@ -21,7 +21,7 @@ if(linkedFrame)(()=>{
     const main=subIndex(h,h.mainSub,h.classId);
     let second=-1;if(h.level>=7){if(h.classId==='avatar'&&/^(water|earth|fire|air|martial)-[0-4]$/.test(h.secondSub||''))second=h.secondSub.replace('-',':');else if(h.classId!=='avatar')second=subIndex(h,h.secondSub,h.classId);}
     if(h.classId!=='avatar'&&second===main)second=-1;
-    const stat={water:'wis',earth:'str',fire:'cha',air:main===1?'wis':'dex',martial:h.combat==='dex'?'dex':'str',avatar:'wis'}[h.classId];
+    const stat=AvatarRules.mainAttr(h.classId,h.level,h.mainSub,h.combat);
     Object.assign(state,{e:h.classId,l:h.level,main,second,mod:modFor(h,stat),wis:modFor(h,'wis'),str:modFor(h,'str'),dex:modFor(h,'dex'),con:modFor(h,'con'),int:modFor(h,'int'),combatAttr:h.combat==='dex'?'dex':'str',native:['water','earth','fire','air'].includes(h.native)?h.native:'water',shorts:integer(h.shorts,0,2)});
     return state;
   }
@@ -51,7 +51,7 @@ if(linkedFrame)(()=>{
       const extra={};
       if(id==='apply')applyCost(r.cost,r.recovery,oldMoon);
       else if(id==='rest'){baseResource=baseMax;moonSpent=0;Object.assign(extra,{hp:linked._maxhp,temp:0,deathOk:0,deathFail:0});}
-      else if(id==='shortRest'&&s.shorts>oldShorts)baseResource=clamp(baseResource+ctx().pb*(s.l>=18?2:1),0,baseMax);
+      else if(id==='shortRest'&&s.shorts>oldShorts)baseResource=clamp(baseResource+AvatarRules.shortRecovery(s.l),0,baseMax);
       else if(id==='capstone'&&!oldCap&&s.capUsed)baseResource=clamp(baseResource+6,0,baseMax);
       syncSpent();busy=true;try{update();}finally{busy=false;}persist(extra);
     };

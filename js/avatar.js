@@ -7,16 +7,16 @@ const avUses=()=> (s.l>=20?2:1)+(avTier(3)>=10?1:0);
 const avActive=()=>s.e==='avatar'&&s.avRounds>0&&(s.l>=9||avTier(3)>=6);
 const avCap=()=>limits[s.l-1]+(avActive()?(s.l>=15?2:1)+(avTier(3)>=10?1:0):0);
 const avSchoolOpts=()=>avKnown().map(e=>[e,E[e].name]).concat([['martial','Оружие / боевые искусства']]);
-const avRange=e=>{let l=s.l,range=(e==='earth'?[30,40,50,60,75,90]:e==='air'?[40,60,80,100,120,150]:[30,45,60,75,90,120])[l===20?5:l>=17?4:l>=13?3:l>=9?2:l>=5?1:0];return Math.floor((range+(e==='water'?(s.phase==='full'?20:s.phase==='night'?10:0):0))*(avActive()?(s.avForm==='scale'?2:1.5):1)/5)*5};
+const avRange=e=>{let l=s.l,range=AvatarRules.range(e,l);return Math.floor((range+(e==='water'?(s.phase==='full'?20:s.phase==='night'?10:0):0))*(avActive()?(s.avForm==='scale'?2:1.5):1)/5)*5};
 const avFireCap=()=>avCap()-(s.l<15&&avBorrow('fire',4)<6&&(s.phase==='night'||s.phase==='full'||s.cold)?1:0);
 const avBorrow=(e,i)=>s.l>=7&&s.second===e+':'+i?3:0;
 const avDefDie=e=>{let d={water:8,earth:10,fire:6,air:8}[e];if(avTier(0))d+=2;if(e==='air'&&avBorrow(e,4))d=Math.max(d,10);if(e==='fire'&&avBorrow(e,4))d=Math.max(d,8);return d};
 const avUnit=()=>avActive()?(s.avForm==='scale'?375:250):125;
-const avBase=()=> (s.l>=17?4:s.l>=11?3:s.l>=5?2:1)+(avActive()?(s.avForm==='power'?2:1):0);
-const avDC=()=>8+2+Math.floor((s.l-1)/4)+s.mod+(avActive()?(s.avForm==='power'?2:1):0);
+const avBase=()=> (AvatarRules.baseDice(s.l))+(avActive()?(s.avForm==='power'?2:1):0);
+const avDC=()=>AvatarRules.dc(s.l,s.mod)+(avActive()?(s.avForm==='power'?2:1):0);
 const avCombMax=()=>s.l>=20?4:avTier(1)>=14?3:s.l>=11||avTier(1)>=6||avActive()?2:1;
 const avGuardMax=()=>s.l>=20&&avActive()?4:s.l>=13?2:1;
-function avContext(){let e=avSchoolOpts().some(x=>x[0]===s.school)?s.school:avKnown()[0];s.school=e;let l=s.l,pb=2+Math.floor((l-1)/4);return {avatar:true,l,e,sub:i=>avBorrow(e,i),pb,moon:0,range:avRange(e),cap:avCap(),base:avBase(),max:reserves[l-1],mod:e==='martial'?(s.combatAttr==='str'?s.str:s.dex):s.mod,spiritMod:s.mod,phase:e==='water'?s.phase:'day',dc:avDC()}}
+function avContext(){let e=avSchoolOpts().some(x=>x[0]===s.school)?s.school:avKnown()[0];s.school=e;let l=s.l,pb=AvatarRules.pb(l);return {avatar:true,l,e,sub:i=>avBorrow(e,i),pb,moon:0,range:avRange(e),cap:avCap(),base:avBase(),max:AvatarRules.maxResource(l),mod:e==='martial'?(s.combatAttr==='str'?s.str:s.dex):s.mod,spiritMod:s.mod,phase:e==='water'?s.phase:'day',dc:avDC()}}
 const avReq=(i,l)=>c=>avTier(i)>=l;
 const avAdd=(id,title,req,fields,calc,notes)=>add('av_'+id,title,'avatar',req,fields,calc,notes);
 const avEl=(key,label='Стихия',none=false)=>sel(key,label,[...(none?[['none','Не использовать']]:[]),...avKnown().map(e=>[e,E[e].name])]);
