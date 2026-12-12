@@ -111,7 +111,7 @@ begin
   on conflict(campaign_id,npc_id) do update set fields=excluded.fields,visible=excluded.visible,facts=excluded.facts;
  end if;
  return avatar_private.battle_npc_live(cid,u-'npcFactSubmitted');
-end $;
+end $$;
 revoke all on function avatar_private.battle_npc_record(uuid,text),avatar_private.battle_npc_stats(jsonb),avatar_private.battle_npc_fields(text[]),avatar_private.battle_npc_live(uuid,jsonb),avatar_private.battle_npc_store(uuid,text,jsonb),avatar_private.battle_npc_link(uuid,jsonb,text,jsonb),avatar_private.battle_npc_write(uuid,jsonb,jsonb,text) from public,anon,authenticated;
 create or replace function avatar_private.npc_public(public_id uuid,npc jsonb,fields text[],facts jsonb) returns jsonb
 language plpgsql stable security invoker set search_path='' as $$
