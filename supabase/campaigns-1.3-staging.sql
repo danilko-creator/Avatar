@@ -177,5 +177,5 @@ grant execute on function avatar_private.campaign_action(text,jsonb),avatar_priv
 revoke execute on function public.avatar_campaign(text,jsonb),public.avatar_save_sheets(jsonb,jsonb),public.avatar_claim_guest(jsonb) from public,anon,authenticated;
 grant execute on function public.avatar_campaign(text,jsonb),public.avatar_save_sheets(jsonb,jsonb),public.avatar_claim_guest(jsonb) to authenticated;
 -- Prevent older cached clients from overwriting a reward or trade. Old clients will report an unsaved change instead.
-revoke insert,update,delete on public.avatar_character_sheets from public,anon,authenticated;
+revoke insert,update,delete,truncate,references,trigger on public.avatar_character_sheets from public,anon,authenticated;
 commit;
