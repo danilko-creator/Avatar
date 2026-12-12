@@ -34,7 +34,7 @@ function openFree(){
  const title=document.createElement('strong');title.textContent='Калькулятор · свободный режим';title.style.flex='1';bar.append(title);
  const minimize=document.createElement('button');minimize.type='button';minimize.textContent='Свернуть';minimize.onclick=()=>{panel.hidden=true;panel.style.display='none';};bar.append(minimize);
  const closeBtn=document.createElement('button');closeBtn.type='button';closeBtn.textContent='Закрыть';closeBtn.onclick=closeFree;bar.append(closeBtn);
- const child=document.createElement('iframe');child.title='Боевой калькулятор кампании';child.style.cssText='width:100%;flex:1;min-height:0;border:0;background:#ead5a8';child.src='../?campaignCalc=1&v=13floating1';
+ const child=document.createElement('iframe');child.title='Боевой калькулятор кампании';child.style.cssText='width:100%;flex:1;min-height:0;border:0;background:#ead5a8';child.src='../?campaignCalc=1&v=13calcview1';
  panel.append(bar,child);freeWindow=panel;floating(panel,bar);
 }
 window.avatarCampaignCalculator={context:()=>null,open:openFree,close:closeFree};
