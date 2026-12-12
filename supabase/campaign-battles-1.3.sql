@@ -153,7 +153,7 @@ begin
     u:=jsonb_set(u,'{stats}',a,true);
    elsif k='revealed' and jsonb_typeof(patch->k)='array' then
     if jsonb_array_length(patch->k)>120 then raise exception 'INVALID_BATTLE_UNIT';end if;
-    select coalesce(jsonb_agg(distinct j),'[]') into fields from jsonb_array_elements_text(patch->k) j where j in ('name','portrait','description','classId','level','health','resource','ac','initiative','conditions','stat:str','stat:dex','stat:con','stat:int','stat:wis','stat:cha') or exists(select 1 from jsonb_array_elements(u->'actions') a where j='action:'||(a->>'id'));
+    select coalesce(jsonb_agg(distinct j),'[]') into fields from jsonb_array_elements_text(patch->k) j where j in ('name','portrait','description','classId','level','health','resource','ac','initiative','conditions','stat:str','stat:dex','stat:con','stat:int','stat:wis','stat:cha') or exists(select 1 from jsonb_array_elements(u->'actions') acts(value) where j='action:'||(acts.value->>'id'));
     u:=jsonb_set(u,'{revealed}',fields,true);
    else raise exception 'INVALID_BATTLE_UNIT';end if;
   end loop;
