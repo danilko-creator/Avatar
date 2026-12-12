@@ -30,7 +30,7 @@ begin
  -- Initiative is specific to this fight, not part of the permanent NPC profile.
  if u->'revealed'?'initiative' then fields:=fields||jsonb_build_array('initiative');end if;
  a:=case when jsonb_typeof(n->'npcCombatActions')='array' then n->'npcCombatActions' else coalesce(u->'actions','[]') end;
- return u||avatar_private.battle_npc_stats(n)||jsonb_build_object('npc_id',n->>'id','npc_linked',true,'npc_visible',coalesce(cfg.visible,false),'npc_version',md5(n::text),'revealed',fields,'actions',a,'facts',case when cfg.visible then coalesce(cfg.facts,'[]'::jsonb) else '[]'::jsonb end);
+ return u||avatar_private.battle_npc_stats(n)||jsonb_build_object('npc_id',n->>'id','npc_linked',true,'npc_visible',coalesce(cfg.visible,false),'npc_version',md5(n::text||coalesce(cfg.visible::text,'false')||coalesce(cfg.fields::text,'{}')||coalesce(cfg.facts::text,'[]')),'revealed',fields,'actions',a,'facts',case when cfg.visible then coalesce(cfg.facts,'[]'::jsonb) else '[]'::jsonb end);
 end $$;
 create function avatar_private.battle_npc_store(cid uuid,npc_id text,n jsonb) returns void language plpgsql volatile security invoker set search_path='' as $$
 declare own uuid; sh jsonb;
@@ -98,14 +98,15 @@ begin
  end if;
  if action in ('battle_ability_add','battle_ability_remove') then n:=n||jsonb_build_object('npcCombatActions',u->'actions');end if;
  if n is distinct from prior then perform avatar_private.battle_npc_store(cid,u->>'npc_id',n);end if;
- if action='battle_update' and u->'revealed' is distinct from before_unit->'revealed' or action='battle_ability_remove' then
+ if (action='battle_update' and u->'revealed' is distinct from before_unit->'revealed') or action='battle_ability_remove' then
   select * into cfg from avatar_private.campaign_npcs where campaign_id=cid and npc_id=u->>'npc_id';
   select coalesce(array_agg(distinct case j when 'description' then 'appearance' when 'classId' then 'class' else j end),'{}') into changed_fields from jsonb_array_elements_text(u->'revealed') j where j<>'initiative';
-  -- Keep separately authored facts; preserve NPC-only metadata not edited in combat.
-  changed_fields:=changed_fields||array(select f from unnest(coalesce(cfg.fields,'{}')) f where f in ('nation','occupation','location','attitude'));
-  select coalesce(array_agg(distinct f),'{}') into changed_fields from unnest(changed_fields) f;
+  -- Removal of a hidden ability must not reveal or reset a hidden NPC.
+  if action='battle_ability_remove' then
+   select coalesce(array_agg(f),'{}') into changed_fields from unnest(coalesce(cfg.fields,'{}')) f where f not like 'action:%' or exists(select 1 from jsonb_array_elements(u->'actions') j where f='action:'||(j->>'id'));
+  end if;
   insert into avatar_private.campaign_npcs(campaign_id,npc_id,visible,fields,facts)
-  values(cid,u->>'npc_id',coalesce(cfg.visible,false) or cardinality(changed_fields)>0,changed_fields,coalesce(cfg.facts,'[]'))
+  values(cid,u->>'npc_id',case when action='battle_ability_remove' then coalesce(cfg.visible,false) else coalesce(cfg.visible,false) or cardinality(changed_fields)>0 end,changed_fields,coalesce(cfg.facts,'[]'))
   on conflict(campaign_id,npc_id) do update set fields=excluded.fields,visible=excluded.visible;
  end if;
  return avatar_private.battle_npc_live(cid,u);
@@ -137,7 +138,7 @@ begin
      bonus:=case when jsonb_typeof(npc->'hpBonus')='number' then (npc->>'hpBonus')::numeric else 0 end;
      mh:=greatest(1,hit+con+(lvl-1)*greatest(1,hit/2+1+con)+bonus);
     end if;
-    v:=jsonb_build_object('hp',case when jsonb_typeof(npc->'hp')='number' then greatest(0,least(mh,(npc->>'hp')::numeric)) else mh end,'max',mh);
+    v:=jsonb_build_object('hp',combat->'hp','max',combat->'maxHp','temp',combat->'temp');
    when 'ac' then v:=combat->'ac';
    when 'resource' then v:=jsonb_build_object('current',combat->'resource','max',combat->'maxResource');
    when 'conditions' then v:=combat->'conditions';
@@ -429,7 +430,7 @@ begin
   if jsonb_array_length(args->'fields')>130 or jsonb_array_length(args->'facts')>100 then raise exception 'INVALID_NPC_CONFIG';end if;
   npc_visible:=(args->>'visible')::boolean;
   select coalesce(array_agg(distinct value order by value),'{}'::text[]) into npc_fields from jsonb_array_elements_text(args->'fields');
-  if exists(select 1 from unnest(npc_fields) f where f is null or f not in ('name','portrait','health','class','level','appearance','nation','occupation','location','attitude','ac','resource','conditions','stat:str','stat:dex','stat:con','stat:int','stat:wis','stat:cha') and not exists(select 1 from jsonb_array_elements(coalesce((select j->'npcCombatActions' from jsonb_array_elements(src) j where j->>'id'=i),'[]')) a where f='action:'||(a->>'id'))) then raise exception 'INVALID_NPC_CONFIG';end if;
+  if exists(select 1 from unnest(npc_fields) f where f is null or f not in ('name','portrait','health','class','level','appearance','nation','occupation','location','attitude','ac','resource','conditions','stat:str','stat:dex','stat:con','stat:int','stat:wis','stat:cha') and not exists(select 1 from jsonb_array_elements(coalesce((select case when jsonb_typeof(j->'npcCombatActions')='array' then j->'npcCombatActions' else '[]' end from jsonb_array_elements(src) j where j->>'id'=i),'[]')) a where f='action:'||(a->>'id'))) then raise exception 'INVALID_NPC_CONFIG';end if;
   if exists(select 1 from jsonb_array_elements(args->'facts') j where jsonb_typeof(j) is distinct from 'object' or jsonb_typeof(j->'title') is distinct from 'string' or jsonb_typeof(j->'text') is distinct from 'string' or jsonb_typeof(j->'visible') is distinct from 'boolean' or length(trim(j->>'title')) not between 1 and 160 or length(j->>'text')>20000) then raise exception 'INVALID_NPC_CONFIG';end if;
   select coalesce(jsonb_agg(jsonb_build_object('title',trim(j->>'title'),'text',j->>'text','visible',(j->>'visible')::boolean) order by ord),'[]'::jsonb) into npc_facts from jsonb_array_elements(args->'facts') with ordinality a(j,ord);
   insert into avatar_private.campaign_npcs(campaign_id,npc_id,visible,fields,facts) values(cid,i,npc_visible,npc_fields,npc_facts)
