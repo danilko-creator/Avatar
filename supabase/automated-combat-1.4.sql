@@ -141,14 +141,14 @@ begin
  if b.status<>'active' then raise exception 'BATTLE_NOT_ACTIVE';end if;
  if action in ('combat_roll','combat_propose') then
   req:=(args->>'request_id')::uuid;if req is null then raise exception 'INVALID_REQUEST';end if;
-  select * into e from avatar_private.combat_events where battle_id=b.id and actor=me and request_id=req;if found then return jsonb_build_object('id',e.id);end if;
+  select * into e from avatar_private.combat_events where battle_id=b.id and actor=me and request_id=req;if found then return jsonb_build_object('id',e.id,'roll',case when e.kind='roll' then e.payload else null end);end if;
   actor_id:=args->>'unit_id';if not gm then actor_id:='p:'||me;end if;
   select j into u from jsonb_array_elements(b.units) j where j->>'id'=actor_id;
   if u is null then raise exception 'ACCESS_DENIED';end if;
   secret:=gm and coalesce((args->>'hidden')::boolean,false);
   if action='combat_roll' then
    -- Roll text is intentionally generic for non-GM; secret monster identity is never included.
-   payload:=avatar_private.combat_dice(args->>'dice');
+   payload:=avatar_private.combat_dice(args->>'dice');if nullif(args->>'label','') is not null and (not gm or secret) then payload:=payload||jsonb_build_object('label',left(args->>'label',120));end if;
    insert into avatar_private.combat_events(battle_id,actor,unit_id,kind,status,hidden,round,turn_id,payload,request_id) values(b.id,me,actor_id,'roll','approved',secret,b.round,b.turn_id,payload,req) returning * into e;
   else
    if b.paused or b.turn_id='' then raise exception 'BATTLE_NOT_RUNNING';end if;
@@ -169,7 +169,7 @@ begin
    if nullif(args->>'effect_dice','') is not null then payload:=payload||jsonb_build_object('effect_roll',avatar_private.combat_dice(args->>'effect_dice'));payload:=jsonb_set(payload,'{amount}',to_jsonb(greatest(0,least(9999,(payload#>>'{effect_roll,total}')::integer))));end if;
    insert into avatar_private.combat_events(battle_id,actor,unit_id,target_id,kind,status,hidden,round,turn_id,payload,request_id) values(b.id,me,actor_id,target_id,'proposal','pending',secret,b.round,b.turn_id,payload,req) returning * into e;
   end if;
-  perform avatar_private.combat_signal(cid);return jsonb_build_object('id',e.id);
+  perform avatar_private.combat_signal(cid);return jsonb_build_object('id',e.id,'roll',case when e.kind='roll' then e.payload else null end);
  end if;
  if not gm then raise exception 'ACCESS_DENIED';end if;
  if action not in ('combat_approve','combat_reject','combat_undo','combat_remove_effect') then raise exception 'ACCESS_DENIED';end if;
@@ -235,7 +235,7 @@ begin
    z:=z||jsonb_build_object('hp',hp,'temp',temp);
    if typ='effect' then
     if length(trim(e.payload->>'condition'))=0 then raise exception 'INVALID_COMBAT_ACTION';end if;
-    b.effects:=b.effects||jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'unit_id',r->>'id','name',e.payload->>'condition','until_round',b.round+(e.payload->>'duration')::integer,'public',gm and e.payload->'public_effect'='true'));
+    b.effects:=b.effects||jsonb_build_array(jsonb_build_object('id',gen_random_uuid(),'unit_id',r->>'id','name',e.payload->>'condition','until_round',b.round+(e.payload->>'duration')::integer,'public',coalesce(args->>'public_effect'='true',false) or e.payload->'public_effect'='true'));
    end if;
   end if;
   if original is not null then
