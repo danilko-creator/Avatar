@@ -5,7 +5,7 @@ select ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee'||n)::uuid,'authenticated','authent
 insert into public.avatar_character_sheets(owner,characters) values('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1','[{"id":"npc-a","recordKind":"detailed","name":"SECRET_NAME","classId":"earth","level":5,"hp":19,"stats":{"con":14},"hpBonus":0,"portrait":"SECRET_PORTRAIT","appearance":"Blue robe","notes":"SECRET_NOTES","bio":"SECRET_BIO","inventory":[{"name":"SECRET_ITEM"}]},{"id":"npc-b","recordKind":"simple","name":"Guard","hp":6,"maxHp":11,"description":"Armored","occupation":"Guard","notes":"SECRET_GUARD"},{"id":"hero","recordKind":"player","name":"Not NPC"}]');
 set local role authenticated;
 do $$
-declare gm uuid:='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1'; p uuid:='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2'; outsider uuid:='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3'; cid uuid; cid2 uuid; code text; v jsonb; a jsonb; args jsonb; denied boolean;
+declare gm uuid:='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1'; p uuid:='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2'; outsider uuid:='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3'; cid uuid; cid2 uuid; code text; v jsonb; a jsonb; args jsonb; sheets jsonb; legacy uuid; denied boolean;
 begin
  perform set_config('request.jwt.claim.sub',gm::text,true);
  cid:=(public.avatar_campaign('create','{"name":"NPC test"}')->>'id')::uuid;
@@ -42,6 +42,19 @@ begin
  v:=public.avatar_campaign('view',jsonb_build_object('id',cid));a:=v->'npcs'->0;
  if a->>'name' is distinct from 'SECRET_NAME' or a->>'class' is distinct from 'earth' or a->>'level' is distinct from '5' or (a#>>'{health,hp}')::numeric<>19 or (a#>>'{health,max}')::numeric<>44 or a?'appearance' then raise exception 'Revealed fields incorrect';end if;
  perform set_config('request.jwt.claim.sub',gm::text,true);
+ select characters into sheets from public.avatar_character_sheets where owner=gm;
+ perform public.avatar_save_sheets(sheets,jsonb_set(sheets,'{0,hp}','7'::jsonb));
+ perform public.avatar_campaign('npc_config',jsonb_build_object('id',cid,'npc_id','npc-b','visible',true,'fields',jsonb_build_array('health'),'facts','[]'::jsonb));
+ perform public.avatar_campaign('record',jsonb_build_object('id',cid,'kind','npcs','name','Old NPC','description','Old info','visibility','public'));
+ v:=public.avatar_campaign('view',jsonb_build_object('id',cid));
+ select (j->>'id')::uuid into legacy from jsonb_array_elements(v->'records') j where j->>'kind'='npcs';
+ perform public.avatar_campaign('npc_legacy_visibility',jsonb_build_object('id',cid,'record_id',legacy,'visibility','private'));
+ perform set_config('request.jwt.claim.sub',p::text,true);
+ v:=public.avatar_campaign('view',jsonb_build_object('id',cid));
+ if not exists(select 1 from jsonb_array_elements(v->'npcs') j where j#>>'{health,hp}'='7' and (j#>>'{health,max}')::numeric=44) or not exists(select 1 from jsonb_array_elements(v->'npcs') j where j#>>'{health,hp}'='6' and (j#>>'{health,max}')::numeric=11 and not(j?'name')) then raise exception 'Live/simple HP disclosure incorrect';end if;
+ if exists(select 1 from jsonb_array_elements(v->'records') j where j->>'id'=legacy::text) then raise exception 'Legacy NPC visibility failed';end if;
+ perform set_config('request.jwt.claim.sub',gm::text,true);
+ perform public.avatar_campaign('npc_config',jsonb_build_object('id',cid,'npc_id','npc-b','visible',false,'fields','[]'::jsonb,'facts','[]'::jsonb));
  perform public.avatar_campaign('npc_config',args||'{"visible":false}');
  perform set_config('request.jwt.claim.sub',p::text,true);
  if public.avatar_campaign('view',jsonb_build_object('id',cid))->'npcs'<>'[]'::jsonb then raise exception 'NPC hide failed';end if;
