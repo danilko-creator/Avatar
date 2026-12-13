@@ -166,14 +166,14 @@
     },
     async call(action,args={}){
       const owner=accountId;if(!this.ready())throw Error('AUTH_REQUIRED');
-      if(action!=='list'&&action!=='view'&&action!=='map_view'){
+      if(action!=='list'&&action!=='view'&&action!=='map_view'&&action!=='map_move'){
         if(!(await flush()))throw Error('UNSAVED_SHEETS');
         if(owner!==accountId)throw Error('AUTH_REQUIRED');
       }
       const {data,error}=await client.rpc('avatar_campaign',{action,args});
       if(error)throw error;
       if(owner!==accountId)throw Error('AUTH_REQUIRED');
-      if(action!=='list'&&action!=='view'&&action!=='map_view')await this.syncSheets().catch(()=>false);
+      if(action!=='list'&&action!=='view'&&action!=='map_view'&&action!=='map_move')await this.syncSheets().catch(()=>false);
       return data;
     }
   };
