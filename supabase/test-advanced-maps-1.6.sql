@@ -33,6 +33,13 @@ begin
  v:=public.avatar_campaign('map_place',jsonb_build_object('id',cid,'kind','player','subject',p::text,'x',.5,'y',.5));
  v:=public.avatar_campaign('map_scene_create',jsonb_build_object('id',cid,'name','Second scene'));bid:=(v->>'scene_id')::uuid;
  if bid=cid or jsonb_array_length(v->'tokens')<>0 or v->>'active_scene'<>cid::text then raise exception 'Scene isolation failed';end if;
+ v:=public.avatar_campaign('map_image',jsonb_build_object('id',cid,'scene_id',bid,'revision',0,'image','data:image/png;base64,aGVsbG8=','x',-4,'y',-3,'w',12,'h',9));
+ if v->>'image_version'<>(bid::text||':1') or (v->>'image_w')::numeric<>12 then raise exception 'Scene image scope failed';end if;
+ v:=public.avatar_campaign('map_view',jsonb_build_object('id',cid,'scene_id',bid,'image_version',bid::text||':1'));
+ if v?'image' then raise exception 'Scene image cache failed';end if;
+ v:=public.avatar_campaign('map_view',jsonb_build_object('id',cid,'scene_id',cid,'image_version',bid::text||':1'));
+ if not (v?'image') or v->>'image_version'<>'0' then raise exception 'Scene image invalidation failed';end if;
+
  v:=public.avatar_campaign('map_place',jsonb_build_object('id',cid,'scene_id',bid,'kind','player','subject',p::text,'x',.5,'y',.5));
  v:=public.avatar_campaign('map_place',jsonb_build_object('id',cid,'scene_id',bid,'kind','player','subject',q::text,'x',3.5,'y',3.5));
  enemy:=(select j->>'id' from jsonb_array_elements(v->'tokens') j where j->>'subject'=q::text);
