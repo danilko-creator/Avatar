@@ -129,11 +129,11 @@
       const stillLive=(await client.auth.getSession()).data.session;
       if(!stillLive||stillLive.user.id!==u.id)return;
       baseSheets=JSON.parse(JSON.stringify(chars));accountId=u.id;db={profiles:[{id:u.id,name:String(u.user_metadata?.name||u.email||'Игрок'),chars}],active:u.id};
-      selected=db.profiles[0].chars[0]?.id??null;tab='main';dirty=false;pending=null;render();
+      selected=db.profiles[0].chars[0]?.id??null;tab='main';dirty=false;pending=null;render();window.avatarCampaignResume?.restore();
       if(claimed)originalNotify('Гостевые персонажи перенесены в аккаунт: '+claimed.count);
     }catch(e){waitScreen('Не удалось загрузить или перенести персонажей. Гостевые данные сохранены в браузере.');const b=document.createElement('button');b.textContent='Повторить';b.onclick=()=>location.reload();$('app').querySelector('.panel').append(b);originalNotify('Ошибка облачного аккаунта.');}finally{loading=false;}
   }
-  function clearAccount(){recovery=false;clearTimeout(timerId);pending=null;dirty=false;baseSheets=[];accountId=null;db={profiles:[],active:null};selected=null;rollText='';authMode='login';renderAuth();}
+  function clearAccount(){window.avatarCampaignResume?.forget();recovery=false;clearTimeout(timerId);pending=null;dirty=false;baseSheets=[];accountId=null;db={profiles:[],active:null};selected=null;rollText='';authMode='login';renderAuth();}
   document.addEventListener('click',async e=>{
     const b=e.target.closest('button[data-action="logout"]');if(!b)return;
     e.preventDefault();e.stopImmediatePropagation();b.disabled=true;
