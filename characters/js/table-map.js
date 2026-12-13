@@ -96,7 +96,7 @@ window.AvatarTableMap=(()=>{
     for(const q of patches){const a=screen(q.l,q.t),b=screen(q.r,q.b);rawFogCtx.globalCompositeOperation=q.reveal?'destination-out':'source-over';rawFogCtx.fillRect(a.x,a.y,b.x-a.x,b.y-a.y);}
     rawFogCtx.globalCompositeOperation='source-over';
     fogCanvas.width=cw;fogCanvas.height=ch;
-    fogCtx.setTransform(1,0,0,1,0,0);fogCtx.filter='blur('+radius*dpr+'px)';fogCtx.drawImage(rawFog,-pad,-pad);fogCtx.filter='none';fogCtx.drawImage(rawFog,-pad,-pad);
+    fogCtx.setTransform(1,0,0,1,0,0);fogCtx.filter='blur('+radius*dpr+'px)';fogCtx.drawImage(rawFog,-pad,-pad);fogCtx.globalCompositeOperation='lighter';fogCtx.drawImage(rawFog,-pad,-pad);fogCtx.filter='none';fogCtx.globalCompositeOperation='source-over';fogCtx.drawImage(rawFog,-pad,-pad);
    }
    ctx.save();ctx.globalAlpha=master()?.57:1;ctx.drawImage(fogCanvas,0,0,w,h);ctx.restore();
    if(gesture?.kind==='fog'){const [a,b]=gesture.points.map(p=>screen(p.x,p.y));ctx.save();ctx.strokeStyle=tool==='fog-reveal'?'#6ee7b7':'#f87171';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.restore();}
