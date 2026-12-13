@@ -7,7 +7,7 @@ begin
  -- Use precisely the same projection as the chosen approved player, always on their active scene.
  if args?'preview_user' then
   if not gm or action<>'map_view' then raise exception 'ACCESS_DENIED';end if;
-  if not exists(select 1 from avatar_private.members m where m.campaign_id=cid and m.status='approved' and m.user_id::text=args->>'preview_user' and m.user_id<>me) then raise exception 'ACCESS_DENIED';end if;
+  if not exists(select 1 from avatar_private.members pm where pm.campaign_id=cid and pm.status='approved' and pm.user_id::text=args->>'preview_user' and pm.user_id<>me) then raise exception 'ACCESS_DENIED';end if;
   return avatar_private.map_scene_view(cid,sid,(args->>'preview_user')::uuid,false,args->>'image_version');
  end if;
  if gm and args?'scene_id' then sid:=(args->>'scene_id')::uuid;end if;
