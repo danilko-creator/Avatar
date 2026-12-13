@@ -44,7 +44,7 @@ window.AvatarTableMap=(()=>{
   }
   function update(next){if(!next||disposed)return;const old=state;state={...old,...next};if(Object.hasOwn(next,'image')&&next.image_version!==picVersion){picVersion=next.image_version;pic=null;const v=picVersion,url=safeImage(next.image);if(url)loadImage(url,im=>{if(v===picVersion){pic=im;if(!cfg.hidden&&configMode==='settings')renderConfig();}});}schedule();if(!cfg.hidden&&configMode==='settings'&&!cfg.contains(document.activeElement)&&!gesture&&old.revision!==state.revision)renderConfig();}
   async function refresh(){if(disposed||pending||gesture||moving||queuedMoves.size||reading)return;reading=true;const seq=++req;try{const data=await api.call('map_view',{image_version:picVersion});if(!disposed&&seq===req&&!pending&&!gesture&&!moving&&!queuedMoves.size){update(data);status.textContent=api.archived()?'Архив · только просмотр':'Карта синхронизирована';}}catch(e){if(!disposed&&seq===req&&!moving&&!pending)status.textContent='Карта недоступна · '+(e.message||'ошибка');}finally{reading=false;}}
-  async function mutate(action,args){if(disposed||pending||moving||queuedMoves.size||api.archived())return;pending=true;++req;status.textContent='Сохранение карты…';try{update(await api.call(action,{...args,image_version:picVersion}));status.textContent='Карта синхронизирована';}catch(e){status.textContent=e.message?.includes('MAP_CONFLICT')?'Карта изменилась. Повтори действие.':e.message||'Ошибка сохранения';}finally{pending=false;await refresh();}}
+  async function mutate(action,args){if(disposed||api.archived())return;if(pending||moving||queuedMoves.size){status.textContent='Сначала завершится сохранение перемещения.';return;}pending=true;++req;status.textContent='Сохранение карты…';try{update(await api.call(action,{...args,image_version:picVersion}));status.textContent='Карта синхронизирована';}catch(e){status.textContent=e.message?.includes('MAP_CONFLICT')?'Карта изменилась. Повтори действие.':e.message||'Ошибка сохранения';}finally{pending=false;await refresh();}}
   // A drop is immediately visible locally. Serialize writes and coalesce further drops of the same token.
  function enqueueMove(token,position){
   const existing=optimistic.get(token.id),job={token_id:token.id,revision:existing?.revision??token.revision,position};
@@ -59,6 +59,7 @@ window.AvatarTableMap=(()=>{
      const data=await api.call('map_move',{token_id:id,revision:job.revision,...job.position,image_version:picVersion});
      if(disposed)return;update(data);
      const next=queuedMoves.get(id),confirmed=state.tokens.find(t=>t.id===id);
+     if(confirmed&&gesture?.kind==='token'&&gesture.token.id===id)gesture.token={...gesture.token,revision:confirmed.revision};
      if(next&&confirmed){next.revision=confirmed.revision;}
      else if(next){queuedMoves.delete(id);optimistic.delete(id);}
      else if(optimistic.get(id)===job)optimistic.delete(id);
@@ -74,8 +75,8 @@ window.AvatarTableMap=(()=>{
  function setZoom(next,p={x:w/2,y:h/2}){const world=logical(p.x,p.y);cam.z=clamp(next,.2,3.5);cam.x=p.x-world.x*unit*cam.z;cam.y=p.y-world.y*unit*cam.z;schedule();}
   function hit(p){return [...state.tokens].reverse().find(t=>{const pos=optimistic.get(t.id)?.position||t,s=screen(pos.x,pos.y);return Math.hypot(p.x-s.x,p.y-s.y)<=unit*cam.z*.44;});}
   canvas.addEventListener('wheel',e=>{e.preventDefault();if(!gesture)setZoom(cam.z*Math.exp(-e.deltaY*.0015),point(e));},{passive:false});
-  canvas.addEventListener('pointerdown',e=>{if(e.button!==0&&e.button!==1&&e.button!==2||gesture)return;const p=point(e),world=logical(p.x,p.y),t=hit(p);if(e.button===0&&placing&&!pending){const loc=snap(world.x,world.y,state.grid),selected=placing;placing=null;canvas.style.cursor='grab';mutate('map_place',{...selected,...loc});return;}
-   if(e.button===0&&editingImage&&pic&&!pending&&!api.archived()){const a=screen(state.image_x,state.image_y),b=screen(state.image_x+state.image_w,state.image_y+state.image_h);if(Math.hypot(p.x-b.x,p.y-b.y)<15||(p.x>=a.x&&p.x<=b.x&&p.y>=a.y&&p.y<=b.y)){gesture={kind:'image',id:e.pointerId,start:world,original:{...state},preview:{...state},resize:Math.hypot(p.x-b.x,p.y-b.y)<15};}}
+  canvas.addEventListener('pointerdown',e=>{if(e.button!==0&&e.button!==1&&e.button!==2||gesture)return;const p=point(e),world=logical(p.x,p.y),t=hit(p);if(e.button===0&&placing&&!pending&&!moving&&!queuedMoves.size){const loc=snap(world.x,world.y,state.grid),selected=placing;placing=null;canvas.style.cursor='grab';mutate('map_place',{...selected,...loc});return;}
+   if(e.button===0&&editingImage&&pic&&!pending&&!moving&&!queuedMoves.size&&!api.archived()){const a=screen(state.image_x,state.image_y),b=screen(state.image_x+state.image_w,state.image_y+state.image_h);if(Math.hypot(p.x-b.x,p.y-b.y)<15||(p.x>=a.x&&p.x<=b.x&&p.y>=a.y&&p.y<=b.y)){gesture={kind:'image',id:e.pointerId,start:world,original:{...state},preview:{...state},resize:Math.hypot(p.x-b.x,p.y-b.y)<15};}}
    if(!gesture&&e.button===0&&t&&t.movable&&!pending&&!api.archived()){const pos=optimistic.get(t.id)?.position||t;gesture={kind:'token',id:e.pointerId,token:t,start:p,offset:{x:pos.x-world.x,y:pos.y-world.y},preview:{x:pos.x,y:pos.y}};}
    if(!gesture)gesture={kind:'pan',id:e.pointerId,start:p,x:cam.x,y:cam.y};
    canvas.setPointerCapture(e.pointerId);canvas.style.cursor='grabbing';e.preventDefault();
@@ -99,7 +100,7 @@ window.AvatarTableMap=(()=>{
    if(!api.subjects().length)cfg.append(el('p','Сначала привяжи персонажа к кампании.'));
   }
   wrap.addEventListener('click',e=>{const a=e.target.closest('[data-map]')?.dataset.map;if(a==='plus')setZoom(cam.z*1.2);if(a==='minus')setZoom(cam.z/1.2);if(a==='center'){cam.x=w/2;cam.y=h/2;cam.z=1;schedule();}if(a==='settings'){cfg.hidden=configMode==='settings'?!cfg.hidden:false;if(!cfg.hidden)renderConfig();else{editingImage=false;schedule();}}if(a==='place'){if(!pending&&!moving&&!queuedMoves.size)placePanel();}});
-  const timer=setInterval(refresh,4000);resize();refresh();return {refresh,interacting:()=>!!gesture||moving||pending||queuedMoves.size>0,dispose(){disposed=true;++req;clearInterval(timer);observer.disconnect();cancelAnimationFrame(raf);host.replaceChildren();}};
+  const timer=setInterval(refresh,4000);resize();refresh();return {refresh,interacting:()=>!!gesture||moving||pending||queuedMoves.size>0,saving:()=>moving||pending||queuedMoves.size>0,dispose(){disposed=true;++req;clearInterval(timer);observer.disconnect();cancelAnimationFrame(raf);host.replaceChildren();}};
  }
  return {mount,snap};
 })();
