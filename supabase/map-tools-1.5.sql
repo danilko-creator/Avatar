@@ -48,7 +48,7 @@ begin
  return v;
 end $$;
 create or replace function avatar_private.map_action(cid uuid,me uuid,gm boolean,archived boolean,action text,args jsonb) returns jsonb language plpgsql volatile security invoker set search_path='' as $$
-declare m avatar_private.campaign_maps%rowtype;t avatar_private.map_tokens%rowtype; k text; s text; pic text; xx numeric; yy numeric; pts jsonb; p jsonb; col text; eff jsonb; route jsonb; feet numeric; grid_kind text;
+declare m avatar_private.campaign_maps%rowtype;t avatar_private.map_tokens%rowtype; k text; s text; pic text; xx numeric; yy numeric; pts jsonb; p jsonb; col text; eff jsonb; v_route jsonb; v_feet numeric; grid_kind text;
 begin
  if action='map_view' then return avatar_private.map_view(cid,me,gm,args->>'image_version');end if;
  if archived then raise exception 'CAMPAIGN_ARCHIVED';end if;
@@ -66,15 +66,15 @@ begin
   if (args->>'revision')::bigint is distinct from t.revision then raise exception 'MAP_CONFLICT';end if;
   if action='map_remove' then delete from avatar_private.map_tokens where id=t.id;
   else
-   xx:=avatar_private.map_coord(args->'x',-5000,5000);yy:=avatar_private.map_coord(args->'y',-5000,5000);route:=coalesce(args->'route','[]');feet:=0;
-   if route<>'[]'::jsonb then
-    perform avatar_private.map_validate_points(route,2,300);
-    if abs((route->0->>'x')::numeric-t.x)>.001 or abs((route->0->>'y')::numeric-t.y)>.001 or abs((route->-1->>'x')::numeric-xx)>.001 or abs((route->-1->>'y')::numeric-yy)>.001 then raise exception 'INVALID_MAP_ROUTE';end if;
+   xx:=avatar_private.map_coord(args->'x',-5000,5000);yy:=avatar_private.map_coord(args->'y',-5000,5000);v_route:=coalesce(args->'route','[]');v_feet:=0;
+   if v_route<>'[]'::jsonb then
+    perform avatar_private.map_validate_points(v_route,2,300);
+    if abs((v_route->0->>'x')::numeric-t.x)>.001 or abs((v_route->0->>'y')::numeric-t.y)>.001 or abs((v_route->-1->>'x')::numeric-xx)>.001 or abs((v_route->-1->>'y')::numeric-yy)>.001 then raise exception 'INVALID_MAP_ROUTE';end if;
     select coalesce((select grid from avatar_private.campaign_maps where campaign_id=cid),'square') into grid_kind;
-    select coalesce(sum(case when grid_kind='hex' then greatest(abs(dx-dy/sqrt(3::numeric)),abs(2*dy/sqrt(3::numeric)),abs(dx+dy/sqrt(3::numeric))) else greatest(abs(dx),abs(dy)) end)*5,0) into feet from (select (j->>'x')::numeric-lag((j->>'x')::numeric) over(order by ord) dx,(j->>'y')::numeric-lag((j->>'y')::numeric) over(order by ord) dy from jsonb_array_elements(route) with ordinality x(j,ord)) a;
-    feet:=round(feet,1);
+    select coalesce(sum(case when grid_kind='hex' then greatest(abs(dx-dy/sqrt(3::numeric)),abs(2*dy/sqrt(3::numeric)),abs(dx+dy/sqrt(3::numeric))) else greatest(abs(dx),abs(dy)) end)*5,0) into v_feet from (select (j->>'x')::numeric-lag((j->>'x')::numeric) over(order by ord) dx,(j->>'y')::numeric-lag((j->>'y')::numeric) over(order by ord) dy from jsonb_array_elements(v_route) with ordinality x(j,ord)) a;
+    v_feet:=round(v_feet,1);
    end if;
-   update avatar_private.map_tokens set x=xx,y=yy,route=route,feet=feet,revision=revision+1 where id=t.id;
+   update avatar_private.map_tokens set x=xx,y=yy,route=v_route,feet=v_feet,revision=revision+1 where id=t.id;
   end if;
  elsif action='map_effects' then
   if not gm then raise exception 'ACCESS_DENIED';end if;
