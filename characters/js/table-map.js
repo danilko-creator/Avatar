@@ -240,10 +240,13 @@ function mount(host,api){
    while(queuedMoves.size&&!disposed){
     const [id,job]=queuedMoves.entries().next().value;queuedMoves.delete(id);
     try{
-     const data=await api.call('map_move',{token_id:id,revision:job.revision,...job.position,...(job.route?{route:job.route}:{}),...sceneArgs(),image_version:picVersion});
+     const data=await api.call('map_move',{stop_at_wall:true,token_id:id,revision:job.revision,...job.position,...(job.route?{route:job.route}:{}),...sceneArgs(),image_version:picVersion});
      if(disposed)return;update(data);
      const next=queuedMoves.get(id),confirmed=state.tokens.find(t=>t.id===id);
      if(confirmed&&gesture?.kind==='token'&&gesture.token.id===id)gesture.token={...gesture.token,revision:confirmed.revision};
+     if(confirmed&&job.route&&Math.hypot(confirmed.x-job.position.x,confirmed.y-job.position.y)>.0002){
+      animations.delete(id);lastRoute=null;
+     }
      if(next&&confirmed){next.revision=confirmed.revision;}
      else if(next){queuedMoves.delete(id);optimistic.delete(id);}
      else if(optimistic.get(id)===job)optimistic.delete(id);
@@ -281,13 +284,49 @@ function mount(host,api){
    if(!walls.length||safe(1))return to;
    let lo=0,hi=1;
    for(let i=0;i<26;i++){const mid=(lo+hi)/2;if(safe(mid))lo=mid;else hi=mid;}
-   return at(Math.max(0,lo-.000001));
+   return cleanPoint(at(lo));
   }
-  function routePoint(g,p){const a=logical(p.x,p.y);extendRoute(g.path,cleanPoint(snap(a.x+g.offset.x,a.y+g.offset.y,state.grid)),state.grid);for(let i=1;i<g.path.length;i++){if(stopAtWall(g.path[i-1],g.path[i])!==g.path[i]){g.path.length=i;break;}}g.moved=g.path.length>1;}
+  function dragTarget(g,p){
+   const a=logical(p.x,p.y);
+   return cleanPoint({x:a.x+g.offset.x,y:a.y+g.offset.y});
+  }
+  function dropPoint(g,p){
+   const target=dragTarget(g,p),contact=stopAtWall(g.origin,target);
+   if(contact!==target)return contact;
+   const cell=cleanPoint(snap(target.x,target.y,state.grid));
+   // Never snap backwards into the starting cell beside a barrier.
+   if(stopAtWall(g.origin,cell)!==cell)return target;
+   if(Math.hypot(cell.x-g.origin.x,cell.y-g.origin.y)<.71){
+    const near=[...(state.barriers||[]),...(state.collision_edges||[])].map(barrierSegment)
+     .some(s=>geom().blocksMove(s)&&geom().distanceToSegment(target,s)<1.12);
+    if(near)return target;
+   }
+   return cell;
+  }
+  function routePoint(g,p){
+   const target=dragTarget(g,p);
+   if(g.contact){g.path.pop();g.contact=false;}
+   const path=g.path,prior=path.length;
+   extendRoute(path,cleanPoint(snap(target.x,target.y,state.grid)),state.grid);
+   for(let i=1;i<path.length;i++){
+    const start=path[i-1],stop=stopAtWall(start,path[i]);
+    if(stop===path[i])continue;
+    path.length=i;
+    const end=stopAtWall(start,target);
+    const finish=end!==target||Math.hypot(target.x-start.x,target.y-start.y)<Math.hypot(stop.x-start.x,stop.y-start.y)?end:stop;
+    if(Math.hypot(finish.x-start.x,finish.y-start.y)>.0001){path.push(finish);g.contact=true;}
+    break;
+   }
+   if(prior===1&&path.length===1&&Math.hypot(p.x-g.start.x,p.y-g.start.y)>3){
+    const q=dropPoint(g,p);
+    if(Math.hypot(q.x-g.origin.x,q.y-g.origin.y)>.0001){path.push(q);g.contact=true;}
+   }
+   g.moved=path.length>1;
+  }
   canvas.addEventListener('pointermove',e=>{const p=point(e);
    if(!gesture&&tool==='select'&&!placing&&!editingImage&&!pinPlace&&master())canvas.style.cursor=!hit(p)&&lightHit(p)?'pointer':'grab';
-   if(tool==='poly'&&poly.length){hover=cleanPoint(logical(p.x,p.y));schedule();}if(gesture?.id!==e.pointerId)return;const g=gesture;if(g.kind==='token'&&g.allowRoute&&!g.moved&&performance.now()-g.pressedAt>=450)activateRoute(g);if(g.kind==='barrier'){const v=logical(p.x,p.y);g.points[1]=e.ctrlKey?{x:Math.round(v.x),y:Math.round(v.y)}:cleanPoint(v);}else if(g.kind==='fog'){g.points[1]=cleanPoint(logical(p.x,p.y));g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;}else if(g.kind==='editDrawing'){const a=logical(p.x,p.y);g.moved=Math.hypot(p.x-g.startScreen.x,p.y-g.startScreen.y)>3;g.points=transformDrawing(g.drawing,a.x-g.start.x,a.y-g.start.y,g.resize,e.ctrlKey);}else if(g.kind==='route'){routePoint(g,p);}else if(g.kind==='draw'||g.kind==='measure'){const a=cleanPoint(logical(p.x,p.y));g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;if(g.kind==='measure'){g.points[1]=cleanPoint(snap(a.x,a.y,state.grid));measure={points:g.points};}else if(tool==='free'){if(g.points.length<300&&Math.hypot(a.x-g.points.at(-1).x,a.y-g.points.at(-1).y)>.035)g.points.push(a);}else g.points[1]=constrained(g.points[0],a,e.ctrlKey&&['rect','triangle','ellipse'].includes(tool));}else if(g.kind==='pan'){cam.x=g.x+p.x-g.start.x;cam.y=g.y+p.y-g.start.y;g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;}else if(g.kind==='token'){if(Math.hypot(p.x-g.start.x,p.y-g.start.y)>(g.moved?3:8)){clearTimeout(holdTimer);g.moved=true;const a=logical(p.x,p.y);g.preview=stopAtWall(g.origin,{x:clamp(a.x+g.offset.x,-4999,4999),y:clamp(a.y+g.offset.y,-4999,4999)});}}else{const a=logical(p.x,p.y),dx=a.x-g.start.x,dy=a.y-g.start.y;g.moved=true;if(g.resize){g.preview.image_w=clamp(g.original.image_w+dx,.25,1000);g.preview.image_h=clamp(g.original.image_h+dy,.25,1000);if(e.ctrlKey){const size=proportional(g.original.image_w,g.original.image_h,dx,dy);g.preview.image_w=size.w;g.preview.image_h=size.h;}}else{g.preview.image_x=clamp(g.original.image_x+dx,-5000,5000);g.preview.image_y=clamp(g.original.image_y+dy,-5000,5000);}}schedule();});
-  function end(e,cancel=false){if(gesture?.id!==e.pointerId)return;const g=gesture;gesture=null;clearTimeout(holdTimer);canvas.style.cursor=placing||tool!=='select'?'crosshair':'grab';schedule();if(cancel){measure=null;status.textContent='Перемещение отменено';return;}if(g.kind==='barrier'){const a=g.points[0],v=logical(point(e).x,point(e).y),b=e.ctrlKey?{x:Math.round(v.x),y:Math.round(v.y)}:cleanPoint(v);if(Math.hypot(a.x-b.x,a.y-b.y)>.05){mutate('map_barrier_save',alignOpening(tool.slice(8),a,b));if(tool!=='barrier-wall')chooseTool('select');}return;}if(g.kind==='fog'){const a=g.points[0],p=point(e),b=cleanPoint(logical(p.x,p.y));if(Math.abs(a.x-b.x)>.02&&Math.abs(a.y-b.y)>.02)mutate('map_fog_patch',{l:Math.min(a.x,b.x),r:Math.max(a.x,b.x),t:Math.min(a.y,b.y),b:Math.max(a.y,b.y),reveal:tool==='fog-reveal'});return;}if(g.kind==='editDrawing'){const p=point(e),a=logical(p.x,p.y);if(g.moved||Math.hypot(p.x-g.startScreen.x,p.y-g.startScreen.y)>3){const points=transformDrawing(g.drawing,a.x-g.start.x,a.y-g.start.y,g.resize,e.ctrlKey);saveDrawing(g.drawing,{points});}return;}if(g.kind==='measure'){measure={points:g.points};return;}if(g.kind==='draw'){if(g.moved)mutate('map_draw',{kind:tool,points:g.points,color,layer:drawLayer,closed:['rect','triangle','ellipse'].includes(tool)});return;}if(g.kind==='route'){routePoint(g,point(e));if(g.path.length>1){const position=g.path.at(-1);lastRoute={points:g.path,feet:routeFeet(g.path,state.grid)};animateRoute(g.token.id,g.path);enqueueMove(g.token,position,g.path);}else showToken(g.token.id);return;}if(!g.moved){if(g.token)showToken(g.token.id);else if(g.kind==='pan'&&e.button===0&&tool==='select'&&!placing&&!editingImage){closePanel();if(!closing){closing=true;Promise.resolve(api.onBlank?.()).catch(e=>{status.textContent=e.message||'Не удалось закрыть окно';}).finally(()=>closing=false);}}return;}if(g.kind==='token'){const a=logical(point(e).x,point(e).y),position=stopAtWall(g.origin,snap(clamp(a.x+g.offset.x,-4999,4999),clamp(a.y+g.offset.y,-4999,4999),state.grid));const old=optimistic.get(g.token.id)?.position||g.token;if(position.x!==old.x||position.y!==old.y)enqueueMove(g.token,position);}if(g.kind==='image')mutate('map_image_transform',{revision:g.original.revision,x:g.preview.image_x,y:g.preview.image_y,w:g.preview.image_w,h:g.preview.image_h});}
+   if(tool==='poly'&&poly.length){hover=cleanPoint(logical(p.x,p.y));schedule();}if(gesture?.id!==e.pointerId)return;const g=gesture;if(g.kind==='token'&&g.allowRoute&&!g.moved&&performance.now()-g.pressedAt>=450)activateRoute(g);if(g.kind==='barrier'){const v=logical(p.x,p.y);g.points[1]=e.ctrlKey?{x:Math.round(v.x),y:Math.round(v.y)}:cleanPoint(v);}else if(g.kind==='fog'){g.points[1]=cleanPoint(logical(p.x,p.y));g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;}else if(g.kind==='editDrawing'){const a=logical(p.x,p.y);g.moved=Math.hypot(p.x-g.startScreen.x,p.y-g.startScreen.y)>3;g.points=transformDrawing(g.drawing,a.x-g.start.x,a.y-g.start.y,g.resize,e.ctrlKey);}else if(g.kind==='route'){routePoint(g,p);}else if(g.kind==='draw'||g.kind==='measure'){const a=cleanPoint(logical(p.x,p.y));g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;if(g.kind==='measure'){g.points[1]=cleanPoint(snap(a.x,a.y,state.grid));measure={points:g.points};}else if(tool==='free'){if(g.points.length<300&&Math.hypot(a.x-g.points.at(-1).x,a.y-g.points.at(-1).y)>.035)g.points.push(a);}else g.points[1]=constrained(g.points[0],a,e.ctrlKey&&['rect','triangle','ellipse'].includes(tool));}else if(g.kind==='pan'){cam.x=g.x+p.x-g.start.x;cam.y=g.y+p.y-g.start.y;g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;}else if(g.kind==='token'){if(Math.hypot(p.x-g.start.x,p.y-g.start.y)>(g.moved?0:3)){clearTimeout(holdTimer);g.moved=true;g.preview=stopAtWall(g.origin,dragTarget(g,p));}}else{const a=logical(p.x,p.y),dx=a.x-g.start.x,dy=a.y-g.start.y;g.moved=true;if(g.resize){g.preview.image_w=clamp(g.original.image_w+dx,.25,1000);g.preview.image_h=clamp(g.original.image_h+dy,.25,1000);if(e.ctrlKey){const size=proportional(g.original.image_w,g.original.image_h,dx,dy);g.preview.image_w=size.w;g.preview.image_h=size.h;}}else{g.preview.image_x=clamp(g.original.image_x+dx,-5000,5000);g.preview.image_y=clamp(g.original.image_y+dy,-5000,5000);}}schedule();});
+  function end(e,cancel=false){if(gesture?.id!==e.pointerId)return;const g=gesture;gesture=null;clearTimeout(holdTimer);canvas.style.cursor=placing||tool!=='select'?'crosshair':'grab';schedule();if(cancel){measure=null;status.textContent='Перемещение отменено';return;}if(g.kind==='barrier'){const a=g.points[0],v=logical(point(e).x,point(e).y),b=e.ctrlKey?{x:Math.round(v.x),y:Math.round(v.y)}:cleanPoint(v);if(Math.hypot(a.x-b.x,a.y-b.y)>.05){mutate('map_barrier_save',alignOpening(tool.slice(8),a,b));if(tool!=='barrier-wall')chooseTool('select');}return;}if(g.kind==='fog'){const a=g.points[0],p=point(e),b=cleanPoint(logical(p.x,p.y));if(Math.abs(a.x-b.x)>.02&&Math.abs(a.y-b.y)>.02)mutate('map_fog_patch',{l:Math.min(a.x,b.x),r:Math.max(a.x,b.x),t:Math.min(a.y,b.y),b:Math.max(a.y,b.y),reveal:tool==='fog-reveal'});return;}if(g.kind==='editDrawing'){const p=point(e),a=logical(p.x,p.y);if(g.moved||Math.hypot(p.x-g.startScreen.x,p.y-g.startScreen.y)>3){const points=transformDrawing(g.drawing,a.x-g.start.x,a.y-g.start.y,g.resize,e.ctrlKey);saveDrawing(g.drawing,{points});}return;}if(g.kind==='measure'){measure={points:g.points};return;}if(g.kind==='draw'){if(g.moved)mutate('map_draw',{kind:tool,points:g.points,color,layer:drawLayer,closed:['rect','triangle','ellipse'].includes(tool)});return;}if(g.kind==='route'){routePoint(g,point(e));if(g.path.length>1){const position=g.path.at(-1);lastRoute={points:g.path,feet:routeFeet(g.path,state.grid)};animateRoute(g.token.id,g.path);enqueueMove(g.token,position,g.path);}else showToken(g.token.id);return;}if(g.kind==='token'&&!g.moved&&Math.hypot(point(e).x-g.start.x,point(e).y-g.start.y)>3)g.moved=true;if(!g.moved){if(g.token)showToken(g.token.id);else if(g.kind==='pan'&&e.button===0&&tool==='select'&&!placing&&!editingImage){closePanel();if(!closing){closing=true;Promise.resolve(api.onBlank?.()).catch(e=>{status.textContent=e.message||'Не удалось закрыть окно';}).finally(()=>closing=false);}}return;}if(g.kind==='token'){const position=dropPoint(g,point(e));const old=optimistic.get(g.token.id)?.position||g.token;if(position.x!==old.x||position.y!==old.y)enqueueMove(g.token,position);}if(g.kind==='image')mutate('map_image_transform',{revision:g.original.revision,x:g.preview.image_x,y:g.preview.image_y,w:g.preview.image_w,h:g.preview.image_h});}
   canvas.addEventListener('pointerup',e=>end(e));canvas.addEventListener('pointercancel',e=>end(e,true));canvas.addEventListener('lostpointercapture',e=>end(e,true));canvas.addEventListener('contextmenu',e=>e.preventDefault());
   canvas.addEventListener('dblclick',e=>{if(previewUser||previewBusy||tool!=='select'||placing||editingImage)return;const t=hit(point(e));if(t)api.openToken?.(t);});
   const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n;};

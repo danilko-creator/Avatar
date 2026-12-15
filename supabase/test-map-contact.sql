@@ -1,0 +1,53 @@
+-- History integration, authorization and legacy timestamps. All changes rolled back.
+begin;
+insert into auth.users(id,aud,role,email,raw_user_meta_data)
+select ('ffffffff-ffff-4fff-8fff-ffffffffff0'||n)::uuid,'authenticated','authenticated','avatar-battle-test-'||n||'@example.invalid','{}'::jsonb from generate_series(1,4) n;
+insert into public.avatar_character_sheets(owner,characters) values
+('ffffffff-ffff-4fff-8fff-ffffffffff01','[{"id":"enc","recordKind":"encounters","name":"Test battle","location":"Arena","participants":[{"id":"e","name":"SECRET_ENEMY","source":"SECRET_SOURCE","side":"enemy","maxHp":24,"ac":15,"initMod":2,"classId":"fire","level":5,"stats":{"str":14,"dex":14},"notes":"SECRET_NOTE","description":"SECRET_DESCRIPTION","actions":[{"id":"a","name":"SECRET_ABILITY","text":"SECRET_EFFECT","bonus":4,"dice":"2d6"}]},{"id":"old","name":"Old player copy","source":"Игрок · Маг воды · 3 ур.","maxHp":12}]},{"id":"loot","recordKind":"items","name":"Test reward","category":"Прочее","description":"Reward description","effect":"Reward effect"}]'),
+('ffffffff-ffff-4fff-8fff-ffffffffff02','[{"id":"hero-a","recordKind":"player","name":"A","companions":[{"id":"pet-a","name":"Питомец","level":3,"hp":12}],"classId":"water","level":3,"hp":15,"resource":5,"stats":{"str":10,"dex":14},"skills":{},"inventory":[],"custom":[]}]'),
+('ffffffff-ffff-4fff-8fff-ffffffffff03','[{"id":"hero-b","recordKind":"player","name":"B","companions":[{"id":"pet-b","name":"Другой питомец","level":2,"hp":8}],"classId":"earth","level":3,"hp":12,"resource":4,"stats":{"str":10,"dex":10},"skills":{},"inventory":[],"custom":[]}]'),
+('ffffffff-ffff-4fff-8fff-ffffffffff04','[{"id":"hero-c","recordKind":"player","name":"C","classId":"fire","level":3,"hp":10,"resource":3,"stats":{"str":10,"dex":10},"skills":{},"inventory":[],"custom":[]}]');
+set local role authenticated;
+do $$
+declare gm uuid:='ffffffff-ffff-4fff-8fff-ffffffffff01'; p uuid:='ffffffff-ffff-4fff-8fff-ffffffffff02'; q uuid:='ffffffff-ffff-4fff-8fff-ffffffffff03'; excluded uuid:='ffffffff-ffff-4fff-8fff-ffffffffff04'; cid uuid; code text; member uuid; bid uuid; b jsonb; v jsonb; u jsonb; enemy text; ability text; h jsonb; args jsonb; denied boolean; event uuid; ev jsonb; rev bigint; request uuid; before_hp integer; snapshot jsonb; roll jsonb; archive jsonb;
+begin
+ perform set_config('request.jwt.claim.sub',gm::text,true);
+ cid:=(public.avatar_campaign('create','{"name":"Battle test"}')->>'id')::uuid;
+ code:=public.avatar_campaign('view',jsonb_build_object('id',cid))->>'code';
+ foreach member in array array[p,q,excluded] loop
+  perform set_config('request.jwt.claim.sub',member::text,true);
+  perform public.avatar_campaign('join',jsonb_build_object('code',code));
+  perform set_config('request.jwt.claim.sub',gm::text,true);
+  perform public.avatar_campaign('approve',jsonb_build_object('id',cid,'user_id',member));
+  perform set_config('request.jwt.claim.sub',member::text,true);
+  perform public.avatar_campaign('bind',jsonb_build_object('id',cid,'character_id',case when member=p then 'hero-a' when member=q then 'hero-b' else 'hero-c' end));
+ end loop;
+ perform set_config('request.jwt.claim.sub',gm::text,true);
+
+
+
+
+
+ perform set_config('request.jwt.claim.sub',gm::text,true);
+ v:=public.avatar_campaign('map_view',jsonb_build_object('id',cid));
+ v:=public.avatar_campaign('map_place',jsonb_build_object('id',cid,'kind','player','subject',p::text,'x',.5,'y',.5));
+ v:=public.avatar_campaign('map_place',jsonb_build_object('id',cid,'kind','player','subject',q::text,'x',2.5,'y',2.5));
+
+ v:=public.avatar_campaign('map_barrier_save',jsonb_build_object('id',cid,'kind','door','ax',1.5,'ay',-1,'bx',1.5,'by',4));
+ enemy:=v->'barriers'->0->>'id';
+ v:=public.avatar_campaign('map_lighting_settings',jsonb_build_object('id',cid,'enabled',true,'ambient','day','revision',0));
+ perform set_config('request.jwt.claim.sub',p::text,true);
+ v:=public.avatar_campaign('map_view',jsonb_build_object('id',cid));
+ if jsonb_array_length(v->'tokens')<>1 or jsonb_array_length(v->'visible_cells')=0 or jsonb_array_length(v->'barriers')<>1 then raise exception 'Closed door visibility fixture failed: % % %',jsonb_array_length(v->'tokens'),jsonb_array_length(v->'visible_cells'),jsonb_array_length(v->'barriers');end if;
+ u:=v->'tokens'->0;
+ v:=public.avatar_campaign('map_move',jsonb_build_object('id',cid,'token_id',u->>'id','revision',u->'revision','stop_at_wall',true,'x',4.5,'y',.5));
+ v:=public.avatar_campaign('map_view',jsonb_build_object('id',cid));
+ if (v->'tokens'->0->>'x')::numeric<>1.1 then raise exception 'lost move';end if;
+ u:=v->'tokens'->0;
+ v:=public.avatar_campaign('map_move',jsonb_build_object('id',cid,'token_id',u->>'id','revision',u->'revision','x',.5,'y',.5,'stop_at_wall',true));
+ u:=v->'tokens'->0;
+ v:=public.avatar_campaign('map_move',jsonb_build_object('id',cid,'token_id',u->>'id','revision',u->'revision','x',2.5,'y',.5,'stop_at_wall',true,'route','[{"x":0.5,"y":0.5},{"x":1.0,"y":0.5},{"x":2.5,"y":0.5}]'::jsonb));
+ v:=public.avatar_campaign('map_view',jsonb_build_object('id',cid));
+ if (v->'tokens'->0->>'x')::numeric<>1.1 or (v->'tokens'->0->'route'->-1->>'x')::numeric<>1.1 then raise exception 'lost route';end if;
+end $$;
+rollback;
