@@ -45,7 +45,7 @@ begin
  v:=public.avatar_campaign('map_door_toggle',jsonb_build_object('id',cid,'barrier_id',enemy,'revision',0));
  if jsonb_array_length(v->'tokens')<>2 then raise exception 'Open door still blocked visibility';end if;
  v:=public.avatar_campaign('map_portable_light',jsonb_build_object('id',cid,'token_id',u->>'id','revision',u->'revision','enabled',true,'radius_feet',10));
- if not exists(select 1 from jsonb_array_elements(v->'tokens') j where j->>'id'=u->>'id' and j->>'portable_feet'='10' and j->'portable_on'='true') then raise exception 'Portable light not saved';end if;
+ if not exists(select 1 from jsonb_array_elements(v->'tokens') j where j->>'id'=u->>'id' and (j->>'portable_feet')::numeric=10 and j->'portable_on'='true') then raise exception 'Portable light not saved';end if;
  perform set_config('request.jwt.claim.sub',gm::text,true);
  v:=public.avatar_campaign('map_lighting_settings',jsonb_build_object('id',cid,'enabled',true,'ambient','night','revision',1));
  v:=public.avatar_campaign('map_view',jsonb_build_object('id',cid,'preview_user',p));
