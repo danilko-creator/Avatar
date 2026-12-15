@@ -139,7 +139,8 @@ begin
   select * into barrier from avatar_private.map_barriers where scene_id=sid and id=(args->>'barrier_id')::uuid and kind='door' for update;
   if not found then raise exception 'ACCESS_DENIED';end if;
   if barrier.locked then raise exception 'DOOR_LOCKED';end if;
-  if not gm and not exists(select 1 from avatar_private.map_tokens dt where dt.scene_id=sid and dt.kind='player' and dt.subject=me::text and dt.layer='actors' and (point(dt.x::float8,dt.y::float8) <-> lseg(point(barrier.ax::float8,barrier.ay::float8),point(barrier.bx::float8,barrier.by::float8)))<=1.5 and avatar_private.map_fog_visible(sc.fog_enabled,sc.fog,(barrier.ax+barrier.bx)/2,(barrier.ay+barrier.by)/2) and avatar_private.lighting_point(avatar_private.lighting_world(sid,me),avatar_private.lighting_segments_except(sid,barrier.id),(barrier.ax+barrier.bx)/2,(barrier.ay+barrier.by)/2)) then raise exception 'ACCESS_DENIED';end if;
+  select db.ax,db.ay,db.bx,db.by into a,b,c,e from avatar_private.map_barriers db where db.id=barrier.id;
+  if not gm and not exists(select 1 from avatar_private.map_tokens dt where dt.scene_id=sid and dt.kind='player' and dt.subject=me::text and dt.layer='actors' and (point(dt.x::float8,dt.y::float8) <-> lseg(point(a::float8,b::float8),point(c::float8,e::float8)))<=1.5 and avatar_private.map_fog_visible(sc.fog_enabled,sc.fog,(a+c)/2,(b+e)/2) and avatar_private.lighting_point(avatar_private.lighting_world(sid,me),avatar_private.lighting_segments_except(sid,barrier.id),(a+c)/2,(b+e)/2)) then raise exception 'ACCESS_DENIED';end if;
   if (args->>'revision')::bigint is distinct from barrier.revision then raise exception 'MAP_CONFLICT';end if;
   update avatar_private.map_barriers set opened=not opened,revision=revision+1 where id=barrier.id;
  elsif action='map_light_save' then
