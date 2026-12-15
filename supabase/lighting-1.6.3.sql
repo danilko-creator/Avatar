@@ -46,7 +46,7 @@ create function avatar_private.lighting_cell(xx numeric,yy numeric) returns inte
  select (floor(xx*2)::integer+10000)*20001+floor(yy*2)::integer+10000
 $$;
 create function avatar_private.lighting_cells(world jsonb,segments lseg[],fog_on boolean,patches jsonb) returns integer[] language sql stable security invoker set search_path='' as $$
- select coalesce(array_agg(distinct avatar_private.lighting_cell(x/2.0+.25,y/2.0+.25)),'{}')
+ select coalesce(array_agg(distinct avatar_private.lighting_cell(x/2.0+.25,y/2.0+.25) order by avatar_private.lighting_cell(x/2.0+.25,y/2.0+.25)),'{}')
  from jsonb_array_elements(world->'viewers') v
  cross join lateral generate_series(greatest(-10000,floor(2*((v->>'x')::numeric-(v->>'vision')::numeric))::integer),least(9999,floor(2*((v->>'x')::numeric+(v->>'vision')::numeric))::integer)) x
  cross join lateral generate_series(greatest(-10000,floor(2*((v->>'y')::numeric-(v->>'vision')::numeric))::integer),least(9999,floor(2*((v->>'y')::numeric+(v->>'vision')::numeric))::integer)) y
@@ -59,6 +59,25 @@ begin
  on conflict(scene_id,user_id) do update set cells=excluded.cells where map_explored.cells is distinct from excluded.cells;
  end if;
 end $$;
+-- Return a quantized, visible-only light color/strength per raster cell. No secret source coordinates.
+create function avatar_private.lighting_tints(world jsonb,segments lseg[],vc integer[]) returns jsonb language plpgsql immutable security invoker set search_path='' as $$
+declare cell integer; xx numeric; yy numeric; l jsonb; d2 numeric; radius numeric; power numeric; best numeric; color text; tint_rows jsonb:='[]'; colors text[]:='{}'; strengths integer[]:='{}'; cells integer[]:='{}'; bucket integer;
+begin
+ if jsonb_array_length(world->'lights')=0 then return '[]';end if;
+ foreach cell in array vc loop
+  xx:=(cell/20001-10000)/2.0+.25;yy:=(cell%20001-10000)/2.0+.25;best:=0;color:=null;
+  for l in select value from jsonb_array_elements(world->'lights') loop
+   radius:=(l->>'radius')::numeric;d2:=(xx-(l->>'x')::numeric)^2+(yy-(l->>'y')::numeric)^2;
+   if d2>radius^2 then continue;end if;
+   power:=(l->>'brightness')::numeric*(1-.75*sqrt(d2)/radius);
+   if power>best and avatar_private.lighting_clear((l->>'x')::numeric,(l->>'y')::numeric,xx,yy,segments) then best:=power;color:=l->>'color';end if;
+  end loop;
+  if color is not null then cells:=array_append(cells,cell);colors:=array_append(colors,color);strengths:=array_append(strengths,greatest(1,least(8,round(best*8)::integer)));end if;
+ end loop;
+ select coalesce(jsonb_agg(jsonb_build_object('color',t.c,'strength',t.s,'cells',t.ids)),'[]') into tint_rows from (select c,s,array_agg(id order by id) ids from unnest(cells,colors,strengths) u(id,c,s) group by c,s order by c,s) t;
+ return tint_rows;
+end $$;
+revoke all on function avatar_private.lighting_tints(jsonb,lseg[],integer[]) from public,anon,authenticated;
 create or replace function avatar_private.map_scene_view(cid uuid,sid uuid,me uuid,gm boolean,known_image text) returns jsonb language plpgsql stable security invoker set search_path='' as $$
 declare m avatar_private.campaign_maps%rowtype; t avatar_private.map_tokens%rowtype; h jsonb; cfg avatar_private.campaign_npcs%rowtype; result jsonb:='[]'; v jsonb; visible boolean; stats jsonb; own boolean; sc avatar_private.map_scenes%rowtype; world jsonb; segments lseg[]; vc integer[]:='{}'; ec integer[]:='{}';
 begin
@@ -69,7 +88,7 @@ begin
  if sc.dynamic_vision and not gm then
   vc:=avatar_private.lighting_cells(world,segments,sc.fog_enabled,sc.fog);
   -- Keep the current region first, then older cells up to the bounded memory size.
-  ec:=vc||array(select c from unnest(coalesce((select cells from avatar_private.map_explored where scene_id=sid and user_id=me),'{}')) c where not(c=any(vc)) limit greatest(0,100000-cardinality(vc)));
+  ec:=vc||array(select oldcell from (select unnest(coalesce((select cells from avatar_private.map_explored where scene_id=sid and user_id=me),'{}')) oldcell except select unnest(vc)) older order by oldcell limit greatest(0,100000-cardinality(vc)));
  end if;
  for t in select * from avatar_private.map_tokens where scene_id=sid order by id loop
   h:=avatar_private.map_subject(cid,t.kind,t.subject);if h is null then continue;end if;
@@ -91,7 +110,7 @@ begin
  end loop;
  v:=jsonb_build_object('scene_id',sid,'scene_name',sc.name,'active_scene', (select id from avatar_private.map_scenes where campaign_id=cid and active),'scenes',coalesce((select jsonb_agg(jsonb_build_object('id',s.id,'name',s.name,'active',s.active) order by s.created_at,s.id) from avatar_private.map_scenes s where s.campaign_id=cid and (gm or s.active)),'[]'),'fog_enabled',sc.fog_enabled,'fog',sc.fog,'background_locked',coalesce(m.background_locked,false),'grid',coalesce(m.grid,'square'),'revision',coalesce(m.revision,0),'image_version',case when sid=cid then to_jsonb(coalesce(m.image_version,0)) else to_jsonb(sid::text||':'||coalesce(m.image_version,0)::text) end,'image_x',coalesce(m.image_x,0),'image_y',coalesce(m.image_y,0),'image_w',coalesce(m.image_w,20),'image_h',coalesce(m.image_h,15),'tokens',result,'drawings',coalesce((select jsonb_agg(jsonb_build_object('id',d.id,'kind',d.kind,'points',d.points,'color',d.color,'closed',d.closed,'revision',d.revision,'layer',d.layer,'locked',d.locked,'editable',(gm or d.author=me) and not d.locked,'manageable',gm or d.author=me) order by d.created_at,d.id) from avatar_private.map_drawings d where d.scene_id=sid and (gm or (d.layer<>'gm' and not exists(select 1 from jsonb_array_elements(d.points) p where not avatar_private.map_fog_visible(sc.fog_enabled,sc.fog,(p->>'x')::numeric,(p->>'y')::numeric) or not avatar_private.lighting_point(world,segments,(p->>'x')::numeric,(p->>'y')::numeric))))),'[]'),'pins',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'description',p.description,'x',p.x,'y',p.y,'visible',p.visible,'revision',p.revision) order by p.id) from avatar_private.map_pins p where p.scene_id=sid and (gm or (p.visible and avatar_private.map_fog_visible(sc.fog_enabled,sc.fog,p.x,p.y) and avatar_private.lighting_point(world,segments,p.x,p.y)))),'[]'));
  if known_image is distinct from (case when sid=cid then coalesce(m.image_version,0)::text else sid::text||':'||coalesce(m.image_version,0)::text end) then v:=v||jsonb_build_object('image',coalesce(m.image,''));end if;
- v:=v||jsonb_build_object('dynamic_vision',sc.dynamic_vision,'ambient',sc.ambient,'lighting_revision',sc.lighting_revision,'visible_cells',vc,'explored_cells',ec,
+ v:=v||jsonb_build_object('dynamic_vision',sc.dynamic_vision,'ambient',sc.ambient,'lighting_revision',sc.lighting_revision,'visible_cells',vc,'explored_cells',ec,'lighting_tints',case when sc.dynamic_vision and not gm then avatar_private.lighting_tints(world,segments,vc) else '[]'::jsonb end,'gm_place_only',sc.dynamic_vision or exists(select 1 from avatar_private.map_barriers mb where mb.scene_id=sid),
  'barriers',coalesce((select jsonb_agg(to_jsonb(b)-'scene_id' order by b.id) from avatar_private.map_barriers b where b.scene_id=sid and (gm or (b.kind='door' and avatar_private.lighting_point(world,avatar_private.lighting_segments_except(sid,b.id),(b.ax+b.bx)/2,(b.ay+b.by)/2) and avatar_private.map_fog_visible(sc.fog_enabled,sc.fog,(b.ax+b.bx)/2,(b.ay+b.by)/2)))),'[]'),
  'lights',case when gm then coalesce((select jsonb_agg(to_jsonb(l)-'scene_id' order by l.id) from avatar_private.map_lights l where l.scene_id=sid),'[]') else '[]'::jsonb end);
  return v;
@@ -216,6 +235,7 @@ begin
    if not found then raise exception 'MAP_CONFLICT';end if;
   end if;
  elsif action='map_place' then
+  if not gm and (sc.dynamic_vision or exists(select 1 from avatar_private.map_barriers mb where mb.scene_id=sid)) then raise exception 'MAP_GM_PLACE';end if;
   k:=coalesce(args->>'kind','player');s:=args->>'subject';
   if not gm and not ((k='player' and s=me::text) or (k='companion' and split_part(s,':',1)=me::text)) then raise exception 'ACCESS_DENIED';end if;
   if k not in ('player','npc','companion') or s is null or avatar_private.map_subject(cid,k,s) is null then raise exception 'INVALID_MAP_TOKEN';end if;
@@ -227,7 +247,7 @@ begin
   select * into t from avatar_private.map_tokens where scene_id=sid and id=(args->>'token_id')::uuid for update;
   if not found or t.locked or (not gm and (t.layer='gm' or not ((t.kind='player' and t.subject=me::text) or (t.kind='companion' and split_part(t.subject,':',1)=me::text)))) then raise exception 'ACCESS_DENIED';end if;
   if (args->>'revision')::bigint is distinct from t.revision then raise exception 'MAP_CONFLICT';end if;
-  if action='map_remove' then delete from avatar_private.map_tokens where id=t.id;
+  if action='map_remove' then if not gm and (sc.dynamic_vision or exists(select 1 from avatar_private.map_barriers mb where mb.scene_id=sid)) then raise exception 'MAP_GM_PLACE';end if;delete from avatar_private.map_tokens where id=t.id;
   else
    xx:=avatar_private.map_coord(args->'x',-5000,5000);yy:=avatar_private.map_coord(args->'y',-5000,5000);v_route:=coalesce(args->'route','[]');v_feet:=0;
    if v_route<>'[]'::jsonb then
