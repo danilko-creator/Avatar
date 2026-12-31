@@ -2,6 +2,7 @@ window.AvatarReserve=(()=>{
 'use strict';
 function create({root,actor,getMap,snap,schedule,submit,back}){
  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+ const S=window.AvatarSizes;
  const h=actor.reserve,hex=getMap().grid==='hex',G=window.AvatarMapLightingGeometry;
  const toCell=p=>{const q=snap(p.x,p.y,hex?'hex':'square'),y=Math.round(q.y*2/Math.sqrt(3));return hex?{x:Math.round(q.x-y/2),y}:{x:Math.floor(q.x),y:Math.floor(q.y)}};
  const center=p=>hex?{x:p.x+p.y/2,y:p.y*Math.sqrt(3)/2}:{x:p.x+.5,y:p.y+.5};
@@ -279,7 +280,13 @@ shapes.push(['Компактная','']);
   }
   function syncSpent(){s.spent=baseMax-baseResource+Math.min(moonSpent,ctx().moon||0);}
   function statePatch(){const t={classId:s.e,moonSpent};for(const k of stateKeys)if(s[k]!==undefined)t[k]=copy(s[k]);return {resource:baseResource,shorts:s.shorts,calcState:t};}
-function pattern(aim){
+function pattern(aim,origin=caster){
+ const caster={...origin};
+ if(!hex&&S.width(actor)>1){
+  const r=(S.width(actor)-1)/2;
+  for(const k of ['x','y'])caster[k]=Math.floor(Math.min(actor[k]+r,Math.max(actor[k]-r,aim[k]+.5)))
+ }
+
  const n=rules.n,dx=aim.x-caster.x,dy=aim.y-caster.y;
  if(rules.single)return [aim];
  if(shape===6){const w=Math.ceil(Math.sqrt(n));return Array.from({length:Math.min(n,1200)},(_,i)=>({x:aim.x+i%w-Math.floor(w/2),y:aim.y+Math.floor(i/w)-Math.floor(Math.ceil(n/w)/2)})).filter(inside)}if(!n)return [];if(shape===5)return custom.slice(0,n);
@@ -359,11 +366,18 @@ function shapeCells(aim){
 
  function draw(){
   const m=getMap(),walls=[...(m.barriers||[]),...(m.collision_edges||[])].map(b=>({kind:b.kind,open:b.opened,a:{x:b.ax,y:b.ay},b:{x:b.bx,y:b.by}}));
-  const ok=p=>Math.hypot(p.x-actor.x,p.y-actor.y)*5<=rules.c.range+.00001&&G.sightClear(actor,p,walls)&&(!m.fog_enabled||m.gm||G.fogVisible(p,true,m.fog||[]));
+  const ok=p=>S.edge(actor,p)*5<=rules.c.range+.00001&&G.sightClear(actor,p,walls)&&(!m.fog_enabled||m.gm||G.fogVisible(p,true,m.fog||[]));
   const cells=shapeCells(point),clear=new Set(cells.filter(p=>ok(center(p))).map(key));
   const occupied=new Set((m.structures||[]).filter(b=>b.element!=='lava').flatMap(b=>b.cells.map(p=>key(toCell(p)))));
   if(rules.build)for(const k of occupied)clear.delete(k);
-  const hits=rules.build||geo.manual?[]:m.tokens.filter(t=>t.id!==actor.id&&clear.has(key(toCell(t)))&&ok(t));
+  let hits=[];
+  if(!rules.build&&!geo.manual){
+   if(rules.single&&cells.length){
+    const q=center(cells[0]);
+    const victim=m.tokens.filter(t=>t.id!==actor.id&&S.overlaps(t,q,hex)&&ok(t)).sort((a,b)=>dist(a,q)-dist(b,q))[0];
+    if(victim&&G.sightClear(actor,q,walls)&&(!m.fog_enabled||m.gm||G.fogVisible(q,true,m.fog||[]))){hits=[victim];clear.add(key(cells[0]))}
+   }else hits=m.tokens.filter(t=>t.id!==actor.id&&cells.some(p=>clear.has(key(p))&&S.overlaps(t,center(p),hex)))
+  }
   for(const id of protectedIds)if(!hits.some(t=>t.id===id))protectedIds.delete(id);
   if(protectedIds.size>rules.safe)protectedIds.clear();
   const targets=hits.filter(t=>!protectedIds.has(t.id));
@@ -387,7 +401,7 @@ function shapeCells(aim){
  }
  function paint(context,screen,z){
   const pos=screen(actor.x,actor.y),t=screen(center(point).x,center(point).y);
-  context.save();context.beginPath();context.arc(pos.x,pos.y,rules.c.range*z/5,0,Math.PI*2);context.strokeStyle=rules.color;context.setLineDash([6,4]);context.lineWidth=2;context.stroke();
+  context.save();context.beginPath();context.arc(pos.x,pos.y,(rules.c.range/5+S.width(actor)/2)*z,0,Math.PI*2);context.strokeStyle=rules.color;context.setLineDash([6,4]);context.lineWidth=2;context.stroke();
   if(shape!==5&&!rules.box&&rules.n){context.beginPath();context.moveTo(pos.x,pos.y);context.lineTo(t.x,t.y);context.stroke()}
   context.setLineDash([]);
   for(const p of selection.cells){
@@ -400,7 +414,7 @@ function shapeCells(aim){
    if(!reachable){context.beginPath();context.moveTo(u.x-z*.25,u.y+z*.25);context.lineTo(u.x+z*.25,u.y-z*.25);context.stroke()}
   }
   if(rules.box&&selection.cells.length===rules.n&&!hex)boxArt(context,screen,z,center(point),rules.dims,$('boxRotate').checked,rules.color);
-  if(rules.n){context.font='bold 13px sans-serif';context.textAlign='center';const txt=rules.box?[rules.dims.w,rules.dims.h,rules.dims.d].map(fmt).join(' × ')+' фт.':selection.clear.size+' кл. · '+Math.round(dist(actor,center(point))*5)+' фт.';const width=context.measureText(txt).width+14;context.fillStyle='#322922';context.fillRect(t.x-width/2,t.y-z/2-26,width,21);context.fillStyle='white';context.fillText(txt,t.x,t.y-z/2-11)}
+  if(rules.n){context.font='bold 13px sans-serif';context.textAlign='center';const txt=rules.box?[rules.dims.w,rules.dims.h,rules.dims.d].map(fmt).join(' × ')+' фт.':selection.clear.size+' кл. · '+Math.round(S.edge(actor,rules.single&&selection.hits[0]||center(point))*5)+' фт.';const width=context.measureText(txt).width+14;context.fillStyle='#322922';context.fillRect(t.x-width/2,t.y-z/2-26,width,21);context.fillStyle='white';context.fillText(txt,t.x,t.y-z/2-11)}
   context.restore()
  }
  function outline(context,t,p,r){
@@ -455,7 +469,7 @@ function shapeCells(aim){
  $('identity').textContent=actor.name;
  s=buildState({...h,stats:h.stats||{}});if(!h.calcState?.mode)s.mode='area';
  render();
- return {aim,paint,outline,draw,id:actor.id,validFor:t=>t&&actor.revision===t.revision&&JSON.stringify(t.reserve)===JSON.stringify(h)}
+ return {aim,paint,outline,draw,id:actor.id,validFor:t=>t&&S.rank(t)===S.rank(actor)&&actor.revision===t.revision&&JSON.stringify(t.reserve)===JSON.stringify(h)}
 }
 function boxArt(c,screen,z,p,d,rotate,color){
  const q=screen(p.x-.5,p.y-.5),w=(rotate?d.d:d.w)*z/5,h=(rotate?d.w:d.d)*z/5;

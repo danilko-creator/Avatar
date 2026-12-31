@@ -1,6 +1,7 @@
 'use strict';
 /* Camera is local; only map configuration and token coordinates are shared. */
 window.AvatarTableMap=(()=>{
+ const S=window.AvatarSizes;
  const clamp=(n,a,b)=>Math.min(b,Math.max(a,n)), unit=64, sqrt3=Math.sqrt(3);
  const safeImage=x=>typeof x==='string'&&/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/.test(x)?x:'';
  function snap(x,y,grid){
@@ -14,7 +15,11 @@ window.AvatarTableMap=(()=>{
  const cleanPoint=p=>({x:Math.round(clamp(p.x,-4999,4999)*10000)/10000,y:Math.round(clamp(p.y,-4999,4999)*10000)/10000});
  const dist=(a,b,grid)=>{const x=b.x-a.x,y=b.y-a.y;return grid==='hex'?Math.max(Math.abs(x-y/sqrt3),Math.abs(2*y/sqrt3),Math.abs(x+y/sqrt3)):Math.max(Math.abs(x),Math.abs(y));};
  const routeFeet=(p,grid)=>Math.round(p.slice(1).reduce((n,b,i)=>n+dist(p[i],b,grid)*5,0)*10)/10;
- function extendRoute(path,end,grid){const start=path[path.length-1],n=Math.min(300,Math.max(1,Math.round(dist(start,end,grid))));for(let i=1;i<=n&&path.length<300;i++){const p=cleanPoint(snap(start.x+(end.x-start.x)*i/n,start.y+(end.y-start.y)*i/n,grid)),last=path[path.length-1];if(Math.hypot(last.x-p.x,last.y-p.y)>.001){if(path.length>1&&Math.hypot(path[path.length-2].x-p.x,path[path.length-2].y-p.y)<.001)path.pop();else path.push(p);}}return path;}
+ function tokenSnap(x,y,grid,t){
+  if(grid!=='hex'&&S.width(t)%2===0)return {x:Math.round(x),y:Math.round(y)};
+  return snap(x,y,grid)
+ }
+ function extendRoute(path,end,grid,t){const start=path[path.length-1],n=Math.min(300,Math.max(1,Math.round(dist(start,end,grid))));for(let i=1;i<=n&&path.length<300;i++){const p=cleanPoint(tokenSnap(start.x+(end.x-start.x)*i/n,start.y+(end.y-start.y)*i/n,grid,t)),last=path[path.length-1];if(Math.hypot(last.x-p.x,last.y-p.y)>.001){if(path.length>1&&Math.hypot(path[path.length-2].x-p.x,path[path.length-2].y-p.y)<.001)path.pop();else path.push(p);}}return path;}
  function proportional(w,h,dx,dy){const scale=clamp((w*(w+dx)+h*(h+dy))/(w*w+h*h),Math.max(.25/w,.25/h),Math.min(1000/w,1000/h));return {w:w*scale,h:h*scale};}
  function constrained(a,b,ctrl){if(!ctrl)return cleanPoint(b);const dx=b.x-a.x,dy=b.y-a.y,d=Math.max(Math.abs(dx),Math.abs(dy));return cleanPoint({x:a.x+(dx<0?-d:d),y:a.y+(dy<0?-d:d)});}
  function ringMetrics(z,n){const count=Math.max(1,n),band=z*Math.min(.25/Math.sqrt(count),.58/count),gap=z*.018/Math.sqrt(count);return {band,gap,font:band*.75,extent:n?gap+n*(band+gap):0};}
@@ -76,15 +81,15 @@ function mount(host,api){
    if(poly.length)drawShape({kind:'poly',points:hover?[...poly,hover]:poly,color});
    function drawPath(points,feet){if(!points||points.length<2)return;ctx.save();ctx.strokeStyle='#167c9b';ctx.lineWidth=3;ctx.setLineDash([6,4]);ctx.beginPath();points.forEach((v,i)=>{const p=screen(v.x,v.y);i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);});ctx.stroke();ctx.setLineDash([]);for(const v of points){const p=screen(v.x,v.y);ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fillStyle='#167c9b';ctx.fill();}const p=screen(points.at(-1).x,points.at(-1).y);ctx.font='bold 13px system-ui';const label=feet+' фт.',ww=ctx.measureText(label).width;ctx.fillStyle='#fff7e9';ctx.fillRect(p.x+10,p.y-25,ww+14,23);ctx.fillStyle='#17465c';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(label,p.x+17,p.y-13);ctx.restore();}
    if(gesture?.kind==='route')drawPath(gesture.path,routeFeet(gesture.path,state.grid));else if(lastRoute)drawPath(lastRoute.points,lastRoute.feet);
-   if(measure)drawPath(measure.points,routeFeet(measure.points,state.grid));
+   if(measure)drawPath(measure.points,measure.feet??routeFeet(measure.points,state.grid));
    for(const [id,a] of animations){const t=Math.max(0,(performance.now()-a.start)/a.duration);if(t>=1||!Number.isFinite(t)){animations.delete(id);continue;}const n=t*(a.points.length-1),i=Math.floor(n),u=a.points[i],v=a.points[i+1];a.position={x:u.x+(v.x-u.x)*(n-i),y:u.y+(v.y-u.y)*(n-i)};schedule();}
    if(editingImage&&pic){const p=screen(im.image_x,im.image_y),ww=im.image_w*z,hh=im.image_h*z;ctx.strokeStyle='#2a647b';ctx.lineWidth=2;ctx.setLineDash([6,4]);ctx.strokeRect(p.x,p.y,ww,hh);ctx.setLineDash([]);ctx.fillStyle='#2a647b';ctx.fillRect(p.x+ww-6,p.y+hh-6,12,12);}
    drawLighting();if(state.structures?.length)window.AvatarReserve.structures(ctx,screen,z,state);reserve?.paint(ctx,screen,z);drawFog();drawBarriers();
    if(visibleLayers.has('pins'))for(const pin of state.pins||[]){const p=screen(pin.x,pin.y),r=Math.max(7,Math.min(16,z*.22));ctx.save();ctx.globalAlpha=pin.visible?1:.55;ctx.fillStyle='#b77928';ctx.strokeStyle='#fff2ca';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(p.x,p.y+r);ctx.lineTo(p.x-r,p.y);ctx.lineTo(p.x,p.y-r);ctx.lineTo(p.x+r,p.y);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#352519';ctx.font='600 11px system-ui';ctx.textAlign='center';ctx.fillText(pin.name,p.x,p.y-r-5,130);ctx.restore();}
-   const visible=[];for(const token of [...state.tokens.filter(t=>t.id!==gesture?.token?.id),...state.tokens.filter(t=>t.id===gesture?.token?.id)]){const t=gesture?.kind==='token'&&gesture.token.id===token.id?{...token,...gesture.preview}:{...token,...optimistic.get(token.id)?.position,...animations.get(token.id)?.position},p=screen(t.x,t.y),r=z*.40;if(!visibleLayers.has(t.layer||'actors')||p.x<-r-100||p.y<-r-100||p.x>w+r+100||p.y>h+r+100)continue;const fx=(t.effects||[]).map(id=>conditions.find(c=>c[0]===id)).filter(Boolean);visible.push({t,p,r,fx});}
+   const visible=[];for(const token of [...state.tokens.filter(t=>t.id!==gesture?.token?.id),...state.tokens.filter(t=>t.id===gesture?.token?.id)]){const t=gesture?.kind==='token'&&gesture.token.id===token.id?{...token,...gesture.preview}:{...token,...optimistic.get(token.id)?.position,...animations.get(token.id)?.position},p=screen(t.x,t.y),r=z*.40*S.width(t)*(S.rank(t)===1?.86:1);if(!visibleLayers.has(t.layer||'actors')||p.x<-r-100||p.y<-r-100||p.x>w+r+100||p.y>h+r+100)continue;const fx=(t.effects||[]).map(id=>conditions.find(c=>c[0]===id)).filter(Boolean);visible.push({t,p,r,fx});}
 
    // Every ring is painted before any token, regardless of token order.
-   for(const {t,p,r,fx} of visible){ctx.save();ctx.globalAlpha=t.hidden||t.layer==='gm'?.55:1;drawRings(ctx,p,r,z,fx);ctx.restore();}
+   for(const {t,p,r,fx} of visible){ctx.save();ctx.globalAlpha=t.hidden||t.layer==='gm'?.55:1;drawRings(ctx,p,r,z*S.width(t),fx);ctx.restore();}
    for(const {t,p,r} of visible){
     reserve?.outline(ctx,t,p,r);const colors={water:'#315d79',earth:'#647c45',fire:'#a24d39',air:'#af8b49',martial:'#565c68',avatar:'#79619a'};
     ctx.save();ctx.globalAlpha=t.hidden||t.layer==='gm'?.55:1;ctx.shadowColor='#19130f66';ctx.shadowBlur=6;ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fillStyle=colors[t.classId]||'#74624c';ctx.fill();ctx.shadowBlur=0;ctx.clip();const image=portrait(t);
@@ -95,8 +100,8 @@ function mount(host,api){
     ctx.font='600 '+clamp(z*.18,10,15)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='top';ctx.lineWidth=3;ctx.strokeStyle='#292118';ctx.strokeText(t.name||'Фишка',p.x,p.y+r+4,Math.max(70,z*2.2));ctx.fillStyle='#fff8e7';ctx.fillText(t.name||'Фишка',p.x,p.y+r+4,Math.max(70,z*2.2));
 
     const info=api.tokenInfo?.(t)||t;
-    const hp=info.hp,max=info.maxHp;if(Number.isFinite(hp)&&Number.isFinite(max)&&max>0&&(hp<max||selectedToken===t.id)){const bw=Math.max(42,r*2),yy=p.y-r-14-ringMetrics(z,fx.length).extent;ctx.fillStyle='#7f2929';ctx.fillRect(p.x-bw/2,yy,bw,7);ctx.fillStyle='#32a05d';ctx.fillRect(p.x-bw/2,yy,bw*clamp(hp/max,0,1),7);ctx.strokeStyle='#fff7e9';ctx.lineWidth=1;ctx.strokeRect(p.x-bw/2,yy,bw,7);ctx.font='bold 10px system-ui';ctx.fillStyle='#292118';ctx.textBaseline='bottom';ctx.fillText(hp+'/'+max,p.x,yy-1);}
-    const dmg=hpChanges.get(t.id);if(dmg&&performance.now()-dmg.time<1800){ctx.fillStyle='#b91c1c';ctx.font='bold 16px system-ui';ctx.fillText('−'+dmg.amount,p.x,p.y-r-26-ringMetrics(z,fx.length).extent-(performance.now()-dmg.time)/100);schedule();}else if(dmg)hpChanges.delete(t.id);
+    const hp=info.hp,max=info.maxHp;if(Number.isFinite(hp)&&Number.isFinite(max)&&max>0&&(hp<max||selectedToken===t.id)){const bw=Math.max(22,r*2),yy=p.y-r-14-ringMetrics(z*S.width(t),fx.length).extent;ctx.fillStyle='#7f2929';ctx.fillRect(p.x-bw/2,yy,bw,7);ctx.fillStyle='#32a05d';ctx.fillRect(p.x-bw/2,yy,bw*clamp(hp/max,0,1),7);ctx.strokeStyle='#fff7e9';ctx.lineWidth=1;ctx.strokeRect(p.x-bw/2,yy,bw,7);ctx.font='bold 10px system-ui';ctx.fillStyle='#292118';ctx.textBaseline='bottom';ctx.fillText(hp+'/'+max,p.x,yy-1);}
+    const dmg=hpChanges.get(t.id);if(dmg&&performance.now()-dmg.time<1800){ctx.fillStyle='#b91c1c';ctx.font='bold 16px system-ui';ctx.fillText('−'+dmg.amount,p.x,p.y-r-26-ringMetrics(z*S.width(t),fx.length).extent-(performance.now()-dmg.time)/100);schedule();}else if(dmg)hpChanges.delete(t.id);
    }
    const sceneLabel=wrap.querySelector('[data-scene-name]');if(sceneLabel)sceneLabel.textContent=state.scene_name||'Карты';const zoomLabel=Math.round(cam.z*100)+'%';if(zoomText.textContent!==zoomLabel)zoomText.textContent=zoomLabel;
   }
@@ -230,7 +235,7 @@ function mount(host,api){
    const placeButton=wrap.querySelector('[data-map="place"]');if(placeButton)placeButton.hidden=!master()&&!!state.gm_place_only;if(master()&&state.scene_id)sceneChoice=state.scene_id;if(configMode==='scenes'&&!cfg.hidden&&!cfg.contains(document.activeElement)&&JSON.stringify(old.scenes)!==JSON.stringify(state.scenes))showScenes();for(const t of state.tokens){const prev=old.tokens.find(x=>x.id===t.id);if(prev&&Number.isFinite(t.hp)&&Number.isFinite(prev.hp)&&t.hp<prev.hp)hpChanges.set(t.id,{time:performance.now(),amount:prev.hp-t.hp});if(prev&&(prev.x!==t.x||prev.y!==t.y)&&t.route?.length>1&&!optimistic.has(t.id))animateRoute(t.id,t.route);}if(configMode==='token'&&!cfg.hidden&&!cfg.contains(document.activeElement)&&selectedToken)showToken(selectedToken);if(configMode==='draw'&&!cfg.hidden&&JSON.stringify(old.drawings)!==JSON.stringify(state.drawings))drawTools();if(selectedDrawing&&configMode==='drawing-edit'&&!cfg.hidden&&!gesture&&!pending&&!cfg.contains(document.activeElement)&&JSON.stringify(old.drawings)!==JSON.stringify(state.drawings))showDrawing(selectedDrawing);if(Object.hasOwn(next,'image')&&next.image_version!==picVersion){picVersion=next.image_version;pic=null;const v=picVersion,url=safeImage(next.image);if(url)loadImage(url,im=>{if(v===picVersion){pic=im;if(!cfg.hidden&&configMode==='settings')renderConfig();}});}schedule();if(!cfg.hidden&&configMode==='settings'&&!cfg.contains(document.activeElement)&&!gesture&&old.revision!==state.revision)renderConfig();}
   async function refresh(){if(disposed||previewBusy||pending||gesture||moving||queuedMoves.size||reading)return;reading=true;const seq=++req;try{const data=await api.call('map_view',{...readScene(),image_version:picVersion});if(!disposed&&seq===req&&!pending&&!gesture&&!moving&&!queuedMoves.size){update(data);status.textContent=previewUser?'Вид игрока · только просмотр':readonly()?'Архив · только просмотр':'Карта синхронизирована';}}catch(e){if(!disposed&&seq===req&&!moving&&!pending)status.textContent='Карта недоступна · '+(e.message||'ошибка');}finally{reading=false;}}
   function closePanel(){clearReserve();lightDraft=null;pinPlace=false;cfg.hidden=true;selectedDrawing=null;selectedToken=null;placing=null;editingImage=false;configMode='';schedule();}
-  async function mutate(action,args){if(disposed||previewBusy||readonly()||!state.scene_id)return false;if(pending||moving||queuedMoves.size){status.textContent='Сначала завершится сохранение перемещения.';return false;}pending=true;++req;status.textContent='Сохранение карты…';try{update(await api.call(action,{...sceneArgs(),...args,image_version:picVersion}));status.textContent='Карта синхронизирована';return true;}catch(e){status.textContent=e.message?.includes('RESERVE_CONFLICT')?'Лист или цели изменились. Проверь расчёт ещё раз.':e.message?.includes('RESERVE_LIMIT')?'Недостаточно резерва или превышена нагрузка.':e.message?.includes('DOOR_LOCKED')?'Дверь заперта.':e.message?.includes('MAP_GM_PLACE')?'Размещать фишки здесь может только мастер.':e.message?.includes('MAP_CONFLICT')?'Карта изменилась. Повтори действие.':e.message||'Ошибка сохранения';return false;}finally{pending=false;await refresh();}}
+  async function mutate(action,args){if(disposed||previewBusy||readonly()||!state.scene_id)return false;if(pending||moving||queuedMoves.size){status.textContent='Сначала завершится сохранение перемещения.';return false;}pending=true;++req;status.textContent='Сохранение карты…';try{update(await api.call(action,{...sceneArgs(),...args,image_version:picVersion}));status.textContent='Карта синхронизирована';return true;}catch(e){status.textContent=e.message?.includes('MAP_SIZE_BLOCKED')?'Для увеличения отодвинь фишку от стены.':e.message?.includes('RESERVE_CONFLICT')?'Лист или цели изменились. Проверь расчёт ещё раз.':e.message?.includes('RESERVE_LIMIT')?'Недостаточно резерва или превышена нагрузка.':e.message?.includes('DOOR_LOCKED')?'Дверь заперта.':e.message?.includes('MAP_GM_PLACE')?'Размещать фишки здесь может только мастер.':e.message?.includes('MAP_CONFLICT')?'Карта изменилась. Повтори действие.':e.message||'Ошибка сохранения';return false;}finally{pending=false;await refresh();}}
   // A drop is immediately visible locally. Serialize writes and coalesce further drops of the same token.
  function animateRoute(id,points){animations.set(id,{points,start:performance.now(),duration:Math.min(5000,Math.max(220,(points.length-1)*180)),position:points[0]});schedule();}
  function enqueueMove(token,position,route=null){
@@ -263,27 +268,36 @@ function mount(host,api){
   }finally{moving=false;if(!disposed){status.textContent=failure||'Карта синхронизирована';if(failure){await refresh();if(!disposed)status.textContent=failure;}else if(!gesture)refresh();}}
  }
  function setZoom(next,p={x:w/2,y:h/2}){const world=logical(p.x,p.y);cam.z=clamp(next,.2,3.5);cam.x=p.x-world.x*unit*cam.z;cam.y=p.y-world.y*unit*cam.z;schedule();}
-  function hit(p){return [...state.tokens].reverse().find(t=>{if(!visibleLayers.has(t.layer||'actors'))return false;const pos=animations.get(t.id)?.position||optimistic.get(t.id)?.position||t,s=screen(pos.x,pos.y);return Math.hypot(p.x-s.x,p.y-s.y)<=unit*cam.z*.399;});}
+  function ruler(g,p){
+   const a=g.firstToken,b=hit(p);
+   if(!a&&!b)return {points:g.points};
+   const u=a||g.points[0],v=b||g.points[1],d=Math.hypot(v.x-u.x,v.y-u.y);
+   const ra=a?S.width(a)/2:0,rb=b?S.width(b)/2:0;
+   const along=n=>({x:u.x+(v.x-u.x)*n/(d||1),y:u.y+(v.y-u.y)*n/(d||1)});
+   const start=Math.min(d,ra);
+   return {points:[along(start),along(Math.max(start,d-rb))],feet:Math.round(Math.max(0,d-ra-rb)*50)/10}
+  }
+  function hit(p){return [...state.tokens].reverse().find(t=>{if(!visibleLayers.has(t.layer||'actors'))return false;const pos=animations.get(t.id)?.position||optimistic.get(t.id)?.position||t,s=screen(pos.x,pos.y);return Math.hypot(p.x-s.x,p.y-s.y)<=unit*cam.z*.40*S.width(t);});}
   canvas.addEventListener('wheel',e=>{e.preventDefault();if(!gesture)setZoom(cam.z*Math.exp(-e.deltaY*.0015),point(e));},{passive:false});
   canvas.addEventListener('pointerdown',e=>{if(e.button!==0&&e.button!==1&&e.button!==2||gesture||previewBusy||!state.scene_id)return;const p=point(e),world=logical(p.x,p.y),t=hit(p);lastRoute=null;if(e.button===0&&reserve){gesture={kind:'rs-aim',id:e.pointerId};canvas.setPointerCapture(e.pointerId);reserve.aim(world);e.preventDefault();return;}if(e.button===0&&master()&&!readonly()&&tool.startsWith('barrier-')){const v=e.ctrlKey?{x:Math.round(world.x),y:Math.round(world.y)}:cleanPoint(world);gesture={kind:'barrier',id:e.pointerId,start:p,points:[v,v]};canvas.setPointerCapture(e.pointerId);e.preventDefault();return;}if(e.button===0&&master()&&!readonly()&&tool==='light-place'){chooseTool('select');showLight({x:+cleanPoint(world).x.toFixed(2),y:+cleanPoint(world).y.toFixed(2),radius_feet:20,brightness:.75,color:'#ffdb8a',enabled:true});return;}if(e.button===0&&tool==='select'&&!t&&!placing&&!editingImage&&!pinPlace){const position=snap(world.x,world.y,state.grid);
    const build=state.structures?.find(b=>b.cells.some(q=>Math.hypot(q.x-position.x,q.y-position.y)<.01));
    if(build){showStructure(build);e.preventDefault();return}
    const lamp=master()&&lightHit(p);
    if(lamp){if(lamp!==lightDraft){chooseTool('select');showLight(lamp);}e.preventDefault();return;}
-   const b=barrierHit(world);if(b){showBarrier(b);return;}}if(e.button===0&&pinPlace&&master()&&!readonly()){pinPlace=false;showPin({x:world.x,y:world.y,name:'',description:'',visible:false});return;}if(e.button===0&&tool==='select'&&!t&&visibleLayers.has('pins')){const pin=[...(state.pins||[])].reverse().find(q=>{const v=screen(q.x,q.y);return Math.hypot(v.x-p.x,v.y-p.y)<16;});if(pin){showPin(pin);return;}}if(e.button===0&&['fog-reveal','fog-hide'].includes(tool)&&master()&&!readonly()){gesture={kind:'fog',id:e.pointerId,start:p,points:[cleanPoint(world),cleanPoint(world)]};canvas.setPointerCapture(e.pointerId);e.preventDefault();return;}if(e.button===0&&tool==='poly'&&!readonly()){const a=cleanPoint(world);if(poly.length>=3&&Math.hypot(p.x-screen(poly[0].x,poly[0].y).x,p.y-screen(poly[0].x,poly[0].y).y)<14){finishPoly(true);}else if(poly.length<300)poly.push(a);schedule();return;}if(e.button===0&&tool!=='select'&&tool!=='poly'&&(!readonly()||tool==='measure')){const a=cleanPoint(world);gesture={kind:tool==='measure'?'measure':'draw',id:e.pointerId,start:p,points:[tool==='measure'?cleanPoint(snap(a.x,a.y,state.grid)):a,a]};canvas.setPointerCapture(e.pointerId);e.preventDefault();return;}if(e.button===0&&placing&&!pending&&!moving&&!queuedMoves.size){const loc=snap(world.x,world.y,state.grid),selected=placing;placing=null;canvas.style.cursor='grab';mutate('map_place',{...selected,...loc});return;}
+   const b=barrierHit(world);if(b){showBarrier(b);return;}}if(e.button===0&&pinPlace&&master()&&!readonly()){pinPlace=false;showPin({x:world.x,y:world.y,name:'',description:'',visible:false});return;}if(e.button===0&&tool==='select'&&!t&&visibleLayers.has('pins')){const pin=[...(state.pins||[])].reverse().find(q=>{const v=screen(q.x,q.y);return Math.hypot(v.x-p.x,v.y-p.y)<16;});if(pin){showPin(pin);return;}}if(e.button===0&&['fog-reveal','fog-hide'].includes(tool)&&master()&&!readonly()){gesture={kind:'fog',id:e.pointerId,start:p,points:[cleanPoint(world),cleanPoint(world)]};canvas.setPointerCapture(e.pointerId);e.preventDefault();return;}if(e.button===0&&tool==='poly'&&!readonly()){const a=cleanPoint(world);if(poly.length>=3&&Math.hypot(p.x-screen(poly[0].x,poly[0].y).x,p.y-screen(poly[0].x,poly[0].y).y)<14){finishPoly(true);}else if(poly.length<300)poly.push(a);schedule();return;}if(e.button===0&&tool!=='select'&&tool!=='poly'&&(!readonly()||tool==='measure')){const a=cleanPoint(world);gesture={kind:tool==='measure'?'measure':'draw',firstToken:t,id:e.pointerId,start:p,points:[tool==='measure'?cleanPoint(snap(a.x,a.y,state.grid)):a,a]};canvas.setPointerCapture(e.pointerId);e.preventDefault();return;}if(e.button===0&&placing&&!pending&&!moving&&!queuedMoves.size){const loc=snap(world.x,world.y,state.grid),selected=placing;placing=null;canvas.style.cursor='grab';mutate('map_place',{...selected,...loc});return;}
    if(e.button===0&&editingImage&&pic&&!state.background_locked&&!pending&&!moving&&!queuedMoves.size&&!readonly()){const a=screen(state.image_x,state.image_y),b=screen(state.image_x+state.image_w,state.image_y+state.image_h);if(Math.hypot(p.x-b.x,p.y-b.y)<15||(p.x>=a.x&&p.x<=b.x&&p.y>=a.y&&p.y<=b.y)){gesture={kind:'image',id:e.pointerId,start:world,original:{...state},preview:{...state},resize:Math.hypot(p.x-b.x,p.y-b.y)<15};}}
    if(!gesture&&e.button===0&&tool==='select'&&!t&&!pending&&!moving&&!queuedMoves.size&&!readonly()){const d=(state.drawings||[]).find(x=>x.id===selectedDrawing&&x.editable&&visibleLayers.has(x.layer||'drawing')),bounds=d?drawingBounds(d):null,handle=bounds?screen(bounds.r,bounds.b):null,resize=!!handle&&Math.hypot(p.x-handle.x,p.y-handle.y)<=12;const target=resize?d:[...(state.drawings||[])].reverse().find(x=>x.editable&&visibleLayers.has(x.layer||'drawing')&&drawingHit(x,world,8/(unit*cam.z)));if(target){selectedDrawing=target.id;selectedToken=null;gesture={kind:'editDrawing',id:e.pointerId,drawing:target,points:target.points,start:world,startScreen:p,resize};showDrawing(target.id);}}if(!gesture&&e.button===0&&t&&t.movable&&!pending&&!readonly()){const pos=optimistic.get(t.id)?.position||animations.get(t.id)?.position||t,wasAnimating=animations.has(t.id);animations.delete(t.id);gesture={kind:'token',id:e.pointerId,token:t,start:p,pressedAt:performance.now(),allowRoute:!wasAnimating&&!moving&&!optimistic.has(t.id),origin:{x:pos.x,y:pos.y},offset:{x:pos.x-world.x,y:pos.y-world.y},preview:{x:pos.x,y:pos.y}};}
    if(!gesture)gesture={kind:'pan',id:e.pointerId,start:p,x:cam.x,y:cam.y,token:t};if(gesture.kind==='token'&&gesture.allowRoute){const g=gesture;holdTimer=setTimeout(()=>activateRoute(g),450);}
    canvas.setPointerCapture(e.pointerId);canvas.style.cursor='grabbing';e.preventDefault();
   });
   function activateRoute(g){if(gesture!==g||g.kind!=='token'||g.moved||!g.allowRoute)return false;clearTimeout(holdTimer);g.kind='route';g.path=[cleanPoint(g.token)];status.textContent='Маршрут: веди курсор по клеткам';schedule();return true;}
-  function stopAtWall(from,to){
+  function stopAtWall(from,to,token){
    const walls=[...(state.barriers||[]),...(state.collision_edges||[])].map(barrierSegment).filter(geom().blocksMove);
    const at=t=>({x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t});
    const safe=t=>{
     const p=at(t),line={a:from,b:p};
     return walls.every(s=>{
-     const r=Math.min(.40,geom().distanceToSegment(from,s));
+     const r=Math.min(.40*S.width(token),geom().distanceToSegment(from,s));
      const clearance=Math.max(0,r-1e-9);
      return geom().canMove(from,p,[s],clearance)&&geom().distanceToSegment(s.a,line)>=clearance&&geom().distanceToSegment(s.b,line)>=clearance;
     });
@@ -299,28 +313,30 @@ function mount(host,api){
   }
   // Sweep only the new part of the drag. Keep bends required by the server.
   function advanceDrag(g,p,release=false){
+   const checkWall=(a,b)=>stopAtWall(a,b,g.token);
    const from=g.preview,target=dragTarget(g,p);
    const path=g.trail??=[cleanPoint(g.origin)];
-   let next=stopAtWall(from,target);
+   let next=checkWall(from,target);
    if(release&&next===target){
-    const cell=cleanPoint(snap(target.x,target.y,state.grid));
+    const cell=cleanPoint(tokenSnap(target.x,target.y,state.grid,g.token));
     const near=[...(state.barriers||[]),...(state.collision_edges||[])].map(barrierSegment)
      .some(s=>geom().blocksMove(s)&&geom().distanceToSegment(target,s)<1.12);
-    if(!near&&stopAtWall(next,cell)===cell)next=cell;
+    if(!near&&checkWall(next,cell)===cell)next=cell;
    }
    if(next.x===from.x&&next.y===from.y)return;
    // A shortcut may only replace a bend if the entire token fits.
-   while(path.length>1&&stopAtWall(path.at(-2),next)===next)path.pop();
+   while(path.length>1&&checkWall(path.at(-2),next)===next)path.pop();
    if(path.length===300){status.textContent='Отпусти фишку, чтобы сохранить длинный путь.';return;}
    if(next.x!==path.at(-1).x||next.y!==path.at(-1).y)path.push(next);
    g.preview=next;
   }
   function dropPoint(g,p){
-   const target=dragTarget(g,p),contact=stopAtWall(g.origin,target);
+   const checkWall=(a,b)=>stopAtWall(a,b,g.token);
+   const target=dragTarget(g,p),contact=checkWall(g.origin,target);
    if(contact!==target)return contact;
-   const cell=cleanPoint(snap(target.x,target.y,state.grid));
+   const cell=cleanPoint(tokenSnap(target.x,target.y,state.grid,g.token));
    // Never snap backwards into the starting cell beside a barrier.
-   if(stopAtWall(g.origin,cell)!==cell)return target;
+   if(checkWall(g.origin,cell)!==cell)return target;
    if(Math.hypot(cell.x-g.origin.x,cell.y-g.origin.y)<.71){
     const near=[...(state.barriers||[]),...(state.collision_edges||[])].map(barrierSegment)
      .some(s=>geom().blocksMove(s)&&geom().distanceToSegment(target,s)<1.12);
@@ -329,15 +345,16 @@ function mount(host,api){
    return cell;
   }
   function routePoint(g,p){
+   const checkWall=(a,b)=>stopAtWall(a,b,g.token);
    const target=dragTarget(g,p);
    if(g.contact){g.path.pop();g.contact=false;}
    const path=g.path,prior=path.length;
-   extendRoute(path,cleanPoint(snap(target.x,target.y,state.grid)),state.grid);
+   extendRoute(path,cleanPoint(tokenSnap(target.x,target.y,state.grid,g.token)),state.grid,g.token);
    for(let i=1;i<path.length;i++){
-    const start=path[i-1],stop=stopAtWall(start,path[i]);
+    const start=path[i-1],stop=checkWall(start,path[i]);
     if(stop===path[i])continue;
     path.length=i;
-    const end=stopAtWall(start,target);
+    const end=checkWall(start,target);
     const finish=end!==target||Math.hypot(target.x-start.x,target.y-start.y)<Math.hypot(stop.x-start.x,stop.y-start.y)?end:stop;
     if(Math.hypot(finish.x-start.x,finish.y-start.y)>.0001){path.push(finish);g.contact=true;}
     break;
@@ -350,12 +367,12 @@ function mount(host,api){
   }
   canvas.addEventListener('pointermove',e=>{const p=point(e);
    if(!gesture&&tool==='select'&&!placing&&!editingImage&&!pinPlace&&master())canvas.style.cursor=!hit(p)&&lightHit(p)?'pointer':'grab';
-   if(tool==='poly'&&poly.length){hover=cleanPoint(logical(p.x,p.y));schedule();}if(gesture?.id!==e.pointerId)return;const g=gesture;if(g.kind==='rs-aim'){reserve?.aim(logical(p.x,p.y));return;}if(g.kind==='token'&&g.allowRoute&&!g.moved&&performance.now()-g.pressedAt>=450)activateRoute(g);if(g.kind==='barrier'){const v=logical(p.x,p.y);g.points[1]=e.ctrlKey?{x:Math.round(v.x),y:Math.round(v.y)}:cleanPoint(v);}else if(g.kind==='fog'){g.points[1]=cleanPoint(logical(p.x,p.y));g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;}else if(g.kind==='editDrawing'){const a=logical(p.x,p.y);g.moved=Math.hypot(p.x-g.startScreen.x,p.y-g.startScreen.y)>3;g.points=transformDrawing(g.drawing,a.x-g.start.x,a.y-g.start.y,g.resize,e.ctrlKey);}else if(g.kind==='route'){routePoint(g,p);}else if(g.kind==='draw'||g.kind==='measure'){const a=cleanPoint(logical(p.x,p.y));g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;if(g.kind==='measure'){g.points[1]=cleanPoint(snap(a.x,a.y,state.grid));measure={points:g.points};}else if(tool==='free'){if(g.points.length<300&&Math.hypot(a.x-g.points.at(-1).x,a.y-g.points.at(-1).y)>.035)g.points.push(a);}else g.points[1]=constrained(g.points[0],a,e.ctrlKey&&['rect','triangle','ellipse'].includes(tool));}else if(g.kind==='pan'){cam.x=g.x+p.x-g.start.x;cam.y=g.y+p.y-g.start.y;g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;}else if(g.kind==='token'){if(g.moved||Math.hypot(p.x-g.start.x,p.y-g.start.y)>3){
+   if(tool==='poly'&&poly.length){hover=cleanPoint(logical(p.x,p.y));schedule();}if(gesture?.id!==e.pointerId)return;const g=gesture;if(g.kind==='rs-aim'){reserve?.aim(logical(p.x,p.y));return;}if(g.kind==='token'&&g.allowRoute&&!g.moved&&performance.now()-g.pressedAt>=450)activateRoute(g);if(g.kind==='barrier'){const v=logical(p.x,p.y);g.points[1]=e.ctrlKey?{x:Math.round(v.x),y:Math.round(v.y)}:cleanPoint(v);}else if(g.kind==='fog'){g.points[1]=cleanPoint(logical(p.x,p.y));g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;}else if(g.kind==='editDrawing'){const a=logical(p.x,p.y);g.moved=Math.hypot(p.x-g.startScreen.x,p.y-g.startScreen.y)>3;g.points=transformDrawing(g.drawing,a.x-g.start.x,a.y-g.start.y,g.resize,e.ctrlKey);}else if(g.kind==='route'){routePoint(g,p);}else if(g.kind==='draw'||g.kind==='measure'){const a=cleanPoint(logical(p.x,p.y));g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;if(g.kind==='measure'){g.points[1]=cleanPoint(snap(a.x,a.y,state.grid));measure=ruler(g,p);}else if(tool==='free'){if(g.points.length<300&&Math.hypot(a.x-g.points.at(-1).x,a.y-g.points.at(-1).y)>.035)g.points.push(a);}else g.points[1]=constrained(g.points[0],a,e.ctrlKey&&['rect','triangle','ellipse'].includes(tool));}else if(g.kind==='pan'){cam.x=g.x+p.x-g.start.x;cam.y=g.y+p.y-g.start.y;g.moved=Math.hypot(p.x-g.start.x,p.y-g.start.y)>3;}else if(g.kind==='token'){if(g.moved||Math.hypot(p.x-g.start.x,p.y-g.start.y)>3){
     clearTimeout(holdTimer);g.moved=true;
     for(const sample of e.getCoalescedEvents?.()||[])advanceDrag(g,point(sample));
     advanceDrag(g,p);
    }}else{const a=logical(p.x,p.y),dx=a.x-g.start.x,dy=a.y-g.start.y;g.moved=true;if(g.resize){g.preview.image_w=clamp(g.original.image_w+dx,.25,1000);g.preview.image_h=clamp(g.original.image_h+dy,.25,1000);if(e.ctrlKey){const size=proportional(g.original.image_w,g.original.image_h,dx,dy);g.preview.image_w=size.w;g.preview.image_h=size.h;}}else{g.preview.image_x=clamp(g.original.image_x+dx,-5000,5000);g.preview.image_y=clamp(g.original.image_y+dy,-5000,5000);}}schedule();});
-  function end(e,cancel=false){if(gesture?.id!==e.pointerId)return;const g=gesture;gesture=null;clearTimeout(holdTimer);canvas.style.cursor=placing||tool!=='select'?'crosshair':'grab';schedule();if(g.kind==='rs-aim')return;if(cancel){measure=null;status.textContent='Перемещение отменено';return;}if(g.kind==='barrier'){const a=g.points[0],v=logical(point(e).x,point(e).y),b=e.ctrlKey?{x:Math.round(v.x),y:Math.round(v.y)}:cleanPoint(v);if(Math.hypot(a.x-b.x,a.y-b.y)>.05){mutate('map_barrier_save',alignOpening(tool.slice(8),a,b));if(tool!=='barrier-wall')chooseTool('select');}return;}if(g.kind==='fog'){const a=g.points[0],p=point(e),b=cleanPoint(logical(p.x,p.y));if(Math.abs(a.x-b.x)>.02&&Math.abs(a.y-b.y)>.02)mutate('map_fog_patch',{l:Math.min(a.x,b.x),r:Math.max(a.x,b.x),t:Math.min(a.y,b.y),b:Math.max(a.y,b.y),reveal:tool==='fog-reveal'});return;}if(g.kind==='editDrawing'){const p=point(e),a=logical(p.x,p.y);if(g.moved||Math.hypot(p.x-g.startScreen.x,p.y-g.startScreen.y)>3){const points=transformDrawing(g.drawing,a.x-g.start.x,a.y-g.start.y,g.resize,e.ctrlKey);saveDrawing(g.drawing,{points});}return;}if(g.kind==='measure'){measure={points:g.points};return;}if(g.kind==='draw'){if(g.moved)mutate('map_draw',{kind:tool,points:g.points,color,layer:drawLayer,closed:['rect','triangle','ellipse'].includes(tool)});return;}if(g.kind==='route'){routePoint(g,point(e));if(g.path.length>1){const position=g.path.at(-1);lastRoute={points:g.path,feet:routeFeet(g.path,state.grid)};animateRoute(g.token.id,g.path);enqueueMove(g.token,position,g.path);}else showToken(g.token.id);return;}if(g.kind==='token'&&!g.moved&&Math.hypot(point(e).x-g.start.x,point(e).y-g.start.y)>3)g.moved=true;if(!g.moved){if(g.token)showToken(g.token.id);else if(g.kind==='pan'&&e.button===0&&tool==='select'&&!placing&&!editingImage){closePanel();if(!closing){closing=true;Promise.resolve(api.onBlank?.()).catch(e=>{status.textContent=e.message||'Не удалось закрыть окно';}).finally(()=>closing=false);}}return;}if(g.kind==='token'){advanceDrag(g,point(e),true);
+  function end(e,cancel=false){if(gesture?.id!==e.pointerId)return;const g=gesture;gesture=null;clearTimeout(holdTimer);canvas.style.cursor=placing||tool!=='select'?'crosshair':'grab';schedule();if(g.kind==='rs-aim')return;if(cancel){measure=null;status.textContent='Перемещение отменено';return;}if(g.kind==='barrier'){const a=g.points[0],v=logical(point(e).x,point(e).y),b=e.ctrlKey?{x:Math.round(v.x),y:Math.round(v.y)}:cleanPoint(v);if(Math.hypot(a.x-b.x,a.y-b.y)>.05){mutate('map_barrier_save',alignOpening(tool.slice(8),a,b));if(tool!=='barrier-wall')chooseTool('select');}return;}if(g.kind==='fog'){const a=g.points[0],p=point(e),b=cleanPoint(logical(p.x,p.y));if(Math.abs(a.x-b.x)>.02&&Math.abs(a.y-b.y)>.02)mutate('map_fog_patch',{l:Math.min(a.x,b.x),r:Math.max(a.x,b.x),t:Math.min(a.y,b.y),b:Math.max(a.y,b.y),reveal:tool==='fog-reveal'});return;}if(g.kind==='editDrawing'){const p=point(e),a=logical(p.x,p.y);if(g.moved||Math.hypot(p.x-g.startScreen.x,p.y-g.startScreen.y)>3){const points=transformDrawing(g.drawing,a.x-g.start.x,a.y-g.start.y,g.resize,e.ctrlKey);saveDrawing(g.drawing,{points});}return;}if(g.kind==='measure'){measure=ruler(g,point(e));return;}if(g.kind==='draw'){if(g.moved)mutate('map_draw',{kind:tool,points:g.points,color,layer:drawLayer,closed:['rect','triangle','ellipse'].includes(tool)});return;}if(g.kind==='route'){routePoint(g,point(e));if(g.path.length>1){const position=g.path.at(-1);lastRoute={points:g.path,feet:routeFeet(g.path,state.grid)};animateRoute(g.token.id,g.path);enqueueMove(g.token,position,g.path);}else showToken(g.token.id);return;}if(g.kind==='token'&&!g.moved&&Math.hypot(point(e).x-g.start.x,point(e).y-g.start.y)>3)g.moved=true;if(!g.moved){if(g.token)showToken(g.token.id);else if(g.kind==='pan'&&e.button===0&&tool==='select'&&!placing&&!editingImage){closePanel();if(!closing){closing=true;Promise.resolve(api.onBlank?.()).catch(e=>{status.textContent=e.message||'Не удалось закрыть окно';}).finally(()=>closing=false);}}return;}if(g.kind==='token'){advanceDrag(g,point(e),true);
     const position=g.preview,old=optimistic.get(g.token.id)?.position||g.token;
     if(position.x!==old.x||position.y!==old.y)enqueueMove(g.token,position,g.trail.length>2?g.trail:null);}if(g.kind==='image')mutate('map_image_transform',{revision:g.original.revision,x:g.preview.image_x,y:g.preview.image_y,w:g.preview.image_w,h:g.preview.image_h});}
   canvas.addEventListener('pointerup',e=>end(e));canvas.addEventListener('pointercancel',e=>end(e,true));canvas.addEventListener('lostpointercapture',e=>end(e,true));canvas.addEventListener('contextmenu',e=>e.preventDefault());
@@ -422,7 +439,30 @@ function mount(host,api){
    if(configMode==='rs-log'&&master()&&state.scene_id===sid&&!disposed)window.AvatarReserve.reports(cfg,items,closePanel)
   }catch{if(configMode==='rs-log')cfg.textContent='Не удалось загрузить сводку. Открой её повторно.'}
  }
- function showToken(id){selectedDrawing=null;const t=state.tokens.find(t=>t.id===id);selectedToken=id;configMode='token';cfg.hidden=false;cfg.replaceChildren();if(!t){cfg.hidden=true;return;}const n=api.tokenInfo?.(t)||t;cfg.append(el('strong',t.name||'Фишка'));if(n.level!=null)cfg.append(el('p','Уровень: '+n.level));if(n.hp!=null)cfg.append(el('p','Хиты: '+n.hp+(n.maxHp!=null?' / '+n.maxHp:'')));if(n.resource!=null)cfg.append(el('p','Ресурс: '+n.resource+' / '+n.maxResource));if(state.structures?.length)cfg.append(controlButton('Зоны и конструкции',showStructures));if(t.reserve&&!readonly()&&(master()?t.kind==='npc':t.kind==='player'&&t.own))cfg.append(controlButton('Использовать резерв',()=>openReserve(t)));if(t.feet)cfg.append(el('p','Последний маршрут: '+t.feet+' фт.'));const fx=new Set(t.effects||[]);if(master()||t.own&&t.kind==='player')cfg.append(controlButton('Переносной источник света / зрение',()=>showSight(t),readonly()));if(master()&&!readonly()){layerControls(t,'token');cfg.append(el('strong','Состояния'));for(const [id,name,col] of conditions){const l=el('label'),i=el('input');i.type='checkbox';i.checked=fx.has(id);i.onchange=()=>{i.checked?fx.add(id):fx.delete(id);};l.style.display='flex';l.style.alignItems='center';i.style.width='auto';l.style.borderLeft='4px solid '+col;l.append(i,document.createTextNode(name));cfg.append(l);}const apply=el('button','Применить состояния');apply.onclick=()=>mutate('map_effects',{token_id:t.id,revision:t.revision,effects:[...fx]});cfg.append(apply);}else for(const [id,name,col] of conditions)if(fx.has(id)){const l=el('p',name);l.style.color=col;cfg.append(l);}const open=el('button','Открыть лист / сведения');open.hidden=!!previewUser;open.onclick=()=>{if(!previewUser)api.openToken?.(t);};const done=el('button','Закрыть');done.onclick=()=>{selectedToken=null;cfg.hidden=true;schedule();};cfg.append(open,done);schedule();}
+  function sizeControls(t){
+  const base=t.sizeBase??2,current=S.rank(t);
+  cfg.append(el('p','Размер фишки · '+S.label(current)));
+  if(readonly()||!(master()||t.own&&t.movable))return;
+  const setRank=async rank=>{
+   if(rank===current)return;
+   await mutate('map_size',{token_id:t.id,revision:t.revision,base,rank});
+   if(configMode==='token'&&selectedToken===t.id)showToken(t.id)
+  };
+  if(master()){
+   const label=el('label','Размер на карте '),select=el('select');
+   for(const [v,title] of S.options){const option=el('option',title);option.value=v;select.append(option)}
+   select.value=String(current);select.onchange=()=>setRank(+select.value);label.append(select);cfg.append(label)
+  }else{
+   const row=el('div');row.style.display='flex';row.style.gap='6px';
+   for(const d of [-1,1]){
+    const next=clamp(current+d,base-1,base+1);
+    row.append(controlButton(d<0?'− Размер':'+ Размер',()=>setRank(next),next<0||next>5||next===current||(next-current)*d<=0))
+   }
+   cfg.append(row)
+  }
+  cfg.append(controlButton('Вернуть · '+S.label(base),()=>setRank(base),base===current));
+ }
+ function showToken(id){selectedDrawing=null;const t=state.tokens.find(t=>t.id===id);selectedToken=id;configMode='token';cfg.hidden=false;cfg.replaceChildren();if(!t){cfg.hidden=true;return;}const n=api.tokenInfo?.(t)||t;cfg.append(el('strong',t.name||'Фишка'));sizeControls(t);if(n.level!=null)cfg.append(el('p','Уровень: '+n.level));if(n.hp!=null)cfg.append(el('p','Хиты: '+n.hp+(n.maxHp!=null?' / '+n.maxHp:'')));if(n.resource!=null)cfg.append(el('p','Ресурс: '+n.resource+' / '+n.maxResource));if(state.structures?.length)cfg.append(controlButton('Зоны и конструкции',showStructures));if(t.reserve&&!readonly()&&(master()?t.kind==='npc':t.kind==='player'&&t.own))cfg.append(controlButton('Использовать резерв',()=>openReserve(t)));if(t.feet)cfg.append(el('p','Последний маршрут: '+t.feet+' фт.'));const fx=new Set(t.effects||[]);if(master()||t.own&&t.kind==='player')cfg.append(controlButton('Переносной источник света / зрение',()=>showSight(t),readonly()));if(master()&&!readonly()){layerControls(t,'token');cfg.append(el('strong','Состояния'));for(const [id,name,col] of conditions){const l=el('label'),i=el('input');i.type='checkbox';i.checked=fx.has(id);i.onchange=()=>{i.checked?fx.add(id):fx.delete(id);};l.style.display='flex';l.style.alignItems='center';i.style.width='auto';l.style.borderLeft='4px solid '+col;l.append(i,document.createTextNode(name));cfg.append(l);}const apply=el('button','Применить состояния');apply.onclick=()=>mutate('map_effects',{token_id:t.id,revision:t.revision,effects:[...fx]});cfg.append(apply);}else for(const [id,name,col] of conditions)if(fx.has(id)){const l=el('p',name);l.style.color=col;cfg.append(l);}const open=el('button','Открыть лист / сведения');open.hidden=!!previewUser;open.onclick=()=>{if(!previewUser)api.openToken?.(t);};const done=el('button','Закрыть');done.onclick=()=>{selectedToken=null;cfg.hidden=true;schedule();};cfg.append(open,done);schedule();}
  function renderConfig(){configMode='settings';
    cfg.replaceChildren();const gm=master(),title=el('strong','Настройка карты');cfg.append(title);
    const close=el('button','Закрыть');close.onclick=()=>{cfg.hidden=true;editingImage=false;schedule();};cfg.append(close);
