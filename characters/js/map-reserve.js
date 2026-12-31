@@ -13,6 +13,7 @@ function create({root,actor,getMap,snap,schedule,submit,back}){
 <details><summary>Лист и условия</summary><div id="tabs" hidden></div><div id="character"></div><div id="charstats"></div></details>
 <div id="budget"></div><label>Манипуляция<select id="mode"></select></label><small id="availability"></small><div id="params"></div>
 <div id="geometrySection"><div id="geometryPanel"></div><label id="boxLabel" class="check"><input type="checkbox" id="box">Разместить по габаритам</label><label id="boxRotateLabel" class="check"><input type="checkbox" id="boxRotate">Повернуть на 90°</label><div id="verticalPanel"></div></div>
+<div id="hint" class="note" role="status"></div>
 <div id="shapePanel"><h2>Форма на поле</h2><div class="rs-shapes" id="shapes"></div>
 <div id="rect" hidden><label>Ширина в клетках<input type="number" id="width" min="1" max="15" value="4"></label><label><input id="rotate" type="checkbox"> Повернуть на 90°</label></div>
 <div class="row" id="edits" hidden><button id="back">Убрать клетку</button><button id="empty">Очистить</button></div></div>
