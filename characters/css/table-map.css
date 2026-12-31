@@ -27,3 +27,11 @@ body.vtt-active{overflow:hidden;background:#d9cfb6}body.vtt-active>header,body.v
 .cr-entry p{margin:5px 0 0;font-size:13px;line-height:1.55}.cr-role{color:#78674e;font-size:11px}.cr-empty{padding:10px;color:#655640}
 
 .vtt-left button{white-space:nowrap}.vtt-map-config summary{cursor:pointer;padding:10px 0;font-weight:bold}.vtt-map-config details button{display:block;width:100%;margin:5px 0}
+
+.vtt-map-config.rs-panel{width:min(315px,calc(100% - 24px));background:#fff7eafc;color:#352d23;box-sizing:border-box;gap:7px;overscroll-behavior:contain}
+.rs-panel [hidden]{display:none!important}.rs-panel label,.rs-panel small{font-size:12px;line-height:1.36}.rs-panel select,.rs-panel input[type=number]{display:block;width:100%;min-width:0;box-sizing:border-box}.rs-panel input[type=checkbox]{width:auto;min-height:auto;vertical-align:middle}
+#rs_params,.rs-shapes,.rs-panel .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:5px}
+#rs_params .wide{grid-column:1/-1}.rs-panel .stats{grid-template-columns:repeat(3,minmax(0,1fr));font-size:11px;text-align:center}.rs-panel .stats b{font-size:14px;display:block}
+.rs-shapes button.active,#rs_send{background:var(--ink,#764625);color:#fff}.rs-error{color:#922f25;font-weight:600}.rs-error:empty{display:none}
+#rs_targets>div{display:flex;align-items:center;justify-content:space-between;font-size:13px;border-top:1px solid #d5c6a9;padding:4px 0}
+.vtt-player-preview [data-map="reserve-log"]{display:none}
