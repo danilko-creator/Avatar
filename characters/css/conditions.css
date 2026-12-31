@@ -1,0 +1,8 @@
+.fx175-tip,.fx175-notice{position:absolute;z-index:10;pointer-events:none;max-width:min(290px,94%);padding:10px;border:1px solid #ac946d;border-top:5px solid #866b43;border-radius:8px;background:#fff8e9;box-shadow:0 3px 14px #2c201745;font-size:13px;color:#352d23}
+.fx175-notice{left:10px;bottom:64px;border-top-width:1px}
+.fx175-modal{width:min(410px,94vw);max-height:90dvh;overflow:auto;background:#fff5de;color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:15px}
+.fx175-modal::backdrop{background:#211c1459}.fx175-modal .grid{grid-template-columns:repeat(2,minmax(0,1fr))}.fx175-modal h2{font-size:19px;margin:0}.fx175-modal button,.fx175-modal input,.fx175-modal select{font-size:14px;padding:6px;min-height:36px}.fx175-modal label{display:block;font-size:13px;margin:7px 0}
+.fx175-box{background:#fffaf0;border:1px solid #c8b38e;border-left:4px solid #b79867;padding:7px;margin:6px 0;border-radius:7px;font-size:13px;overflow-wrap:anywhere}
+.fx175-box small,.fx175-modal small,.fx175-tip small{display:block;white-space:normal;margin:5px 0;font-size:12px;color:#695a43}
+.fx175-box .row{gap:4px}.fx175-box button{margin:2px}.vtt-map-config .fx175-box summary{padding:2px 0}.vtt-map-tools button.fx175-mark{background:#385c70;color:white}
+.fx175-turn{display:grid;gap:4px;padding:7px;margin:6px 0;background:#f5e8cc;border-radius:8px}.fx175-turn button{text-align:left;white-space:normal}

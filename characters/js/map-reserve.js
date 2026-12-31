@@ -19,6 +19,8 @@ function create({root,actor,getMap,snap,schedule,submit,back}){
 <div id="rect" hidden><label>Ширина в клетках<input type="number" id="width" min="1" max="15" value="4"></label><label><input id="rotate" type="checkbox"> Повернуть на 90°</label></div>
 <div class="row" id="edits" hidden><button id="back">Убрать клетку</button><button id="empty">Очистить</button></div></div>
 <div id="results"></div><button hidden id="apply"></button><button id="calcRoll">Бросить кости</button><div id="rollout"></div><div id="targets"></div>
+<div id="fxbox" hidden><label>Состояние при применении<select id="onHit"><option value="">Не накладывать</option>${window.AvatarTableMap.conditions.map(([k,n])=>'<option value="'+k+'">'+n+'</option>').join('')}</select></label>
+<div id="fxfields" hidden><label>Раундов<input type="number" id="fxrounds" min="1" max="99" required value="2"></label><label>Спасбросок<select id="fxsave"><option value="">Без броска</option><option value="str">Сила</option><option value="dex">Ловкость</option><option value="con">Телосложение</option><option value="int">Интеллект</option><option value="wis">Мудрость</option><option value="cha">Харизма</option></select></label><small id="fxdc"></small></div></div>
 <button class="primary" id="send">Подтвердить</button><div id="guide" class="note"></div>
 <details><summary>Правила расчёта</summary><p id="notes"></p><p>Учитывается центр фишки. Линия и конус начинаются у действующей фишки. Остальные формы размещаются щелчком. Стены и закрытые двери блокируют воздействие от фишки до клетки. Открытое окно пропускает эффект. Сам персонаж в список целей не входит.</p></details><details><summary>Ход и восстановление</summary><button id="resetRound">Новый ход</button><button id="shortRest">Короткий отдых</button><button id="rest">Долгий отдых · резерв</button><button id="capstone">Восстановить 6 ед.</button><p class="note" id="restInfo"></p></details>`;
  let previousMode='',boxMode=false,moonSpent=0;
@@ -382,6 +384,8 @@ function shapeCells(aim){
   if(protectedIds.size>rules.safe)protectedIds.clear();
   const targets=hits.filter(t=>!protectedIds.has(t.id));
   selection={cells,clear,hits,targets};
+ $('fxbox').hidden=!targets.length||rules.build||geo.manual;
+ $('fxdc').textContent='Сл '+rules.dc+' · Цели · '+targets.map(t=>t.name).join(', ')+(m.gm?'':' · Подтверждает мастер');
   $('hint').textContent=(rules.single?'Нажми на цель.':shape===5?'Рисуй соседние клетки.':shape===0||shape===2?'Укажи направление на поле.':'Выбери центр на поле.')+' Дальность '+rules.c.range+' фт. · Клеток '+clear.size+' / '+rules.n+' · Целей '+targets.length;
   $('targets').innerHTML=hits.map(t=>`<div>${esc(t.name)} ${rules.safe?`<button data-safe="${esc(t.id)}" ${protectedIds.size>=rules.safe&&!protectedIds.has(t.id)?'disabled':''}>${protectedIds.has(t.id)?'Вернуть':'Исключить'}</button>`:''}</div>`).join('')+(targets.some(t=>actor.kind==='player'&&['companion','player'].includes(t.kind))?'<small class="rs-error">В области есть участник отряда.</small>':'');
   const {n,box,build,wave,single,r,dims}=rules;
@@ -446,6 +450,10 @@ function shapeCells(aim){
   const report={title,shape:dims?'По габаритам':single?'Одна цель':cells.length?shapes[shape][0]:'Без области',school:E[s.e].name,zone,wave,single,dc,res,ds:r.ds,bonus:r.bonus,turns:a.turns,force:wave?r.stats[0][1]:null,n:clear.size,blocked:cells.length-clear.size,generic:!['attack','area','firezone','lava'].includes(active.id)&&!wave,details:r.stats.map(([k,v])=>k+' · '+v).join('\n').slice(0,2000)};
   const ids=list=>list.map(t=>({id:t.id,revision:t.revision}));
   const payload={token_id:actor.id,revision:actor.revision,expected:h,operation,tech:active.id,element:c.e,cost:r.cost,load:r.load,recovery:r.recovery||0,params:a,report,targets:ids(targets),skipped:ids(hits.filter(t=>protectedIds.has(t.id)))};
+  if(operation==='apply'&&!$('fxbox').hidden&&$('onHit').value){
+   if(!$('fxrounds').reportValidity()||!+$('fxrounds').value)return;
+   payload.effect={k:$('onHit').value,left:+$('fxrounds').value,attr:$('fxsave').value,dc}
+  }
   if(active.id==='lava'&&operation==='apply'){
    payload.cells=cells.filter(p=>clear.has(key(p))).map(center);
    report.details+='\nЛовкость · Сл '+dc+' · половина урона при успехе. Не чаще раза за раунд.\nВыбрано ходов · '+a.turns;
@@ -465,6 +473,7 @@ function shapeCells(aim){
  $('box').onchange=()=>{boxMode=$('box').checked;syncField()};$('boxRotate').onchange=syncField;$('rect').oninput=syncField;
  $('back').onclick=()=>{custom.pop();draw()};$('empty').onclick=()=>{custom=[];draw()};
  $('targets').onclick=e=>{const id=e.target.dataset.safe;if(id){protectedIds.has(id)?protectedIds.delete(id):protectedIds.add(id);draw()}};
+ $('onHit').onchange=()=>{$('fxfields').hidden=!$('onHit').value};
  $('send').onclick=()=>commit('apply');
  $('identity').textContent=actor.name;
  s=buildState({...h,stats:h.stats||{}});if(!h.calcState?.mode)s.mode='area';
