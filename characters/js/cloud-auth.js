@@ -3,6 +3,7 @@
 (() => {
   const cfg = window.AVATAR_CLOUD || {};
   if (!cfg.url || !cfg.publishableKey) { render(); return; }
+  const consentVersion='registration-v1';
   const legacy = db;
   const GUEST_KEY='avatarGuestCharacters.v1', GUEST_ID='local-guest';
   let guest={chars:[],claimOwner:null}, guestStorageError=false;
@@ -92,18 +93,36 @@
       (register?'<label>Имя игрока<input id="cloudName" maxlength="60" required autocomplete="nickname"></label>':'')+
       (recover?'':'<label>Электронная почта<input id="cloudEmail" type="email" required autocomplete="email" maxlength="254"></label>')+
       (reset?'':'<label>Пароль<input id="cloudPassword" type="password" required '+(register||recover?'minlength="8" autocomplete="new-password"':'autocomplete="current-password"')+'></label>')+
-      '<button class="primary" type="submit">'+(register?'Создать аккаунт':reset?'Отправить письмо':recover?'Сохранить пароль':'Войти')+'</button></form>'+
+      (register?'<label class="registration-consent"><input type="checkbox" id="cloudConsent" name="personalDataConsent" autocomplete="off" required><span>Я даю согласие на обработку моих персональных данных (имени игрока и адреса электронной почты) для создания и обслуживания аккаунта.</span></label>':'')+
+      '<button class="primary" type="submit"'+(register?' disabled':'')+'>'+(register?'Создать аккаунт':reset?'Отправить письмо':recover?'Сохранить пароль':'Войти')+'</button></form>'+
       (recover?'':'<button id="cloudReset" style="width:100%;margin-top:12px">Забыли пароль?</button>')+
       '<p id="cloudMessage" class="mini" role="status"></p>'+
       (recover?'':'<hr><button id="enterGuest" style="width:100%" '+(guest.claimOwner?'disabled':'')+'>'+(guest.chars.length?'Продолжить как гость ('+guest.chars.length+')':'Продолжить как гость')+'</button><p class="mini muted">Гостевые персонажи автоматически переносятся в аккаунт при входе с этого браузера.</p>')+'</div>';
     if(!recover)$('enterGuest').onclick=enterGuest;
     if(!recover){$('cloudLogin').onclick=()=>{authMode='login';renderAuth()};$('cloudRegister').onclick=()=>{authMode='register';renderAuth()};$('cloudReset').onclick=()=>{authMode='reset';renderAuth()};}
-    const form=$('cloudForm');form.onsubmit=async e=>{
-      e.preventDefault();if(!client)return originalNotify('Сервис аккаунтов недоступен.');const submit=form.querySelector('button[type="submit"]');submit.disabled=true;const message=$('cloudMessage');
+    const form=$('cloudForm'),submit=form.querySelector('button[type="submit"]'),message=$('cloudMessage');
+    const consent=register?form.querySelector('#cloudConsent'):null;
+    let sending=false;
+    const syncSubmit=()=>{submit.disabled=sending||(register&&!consent?.checked)};
+    if(consent){
+      consent.checked=false;
+      consent.onchange=()=>{syncSubmit();if(consent.checked)message.textContent=''};
+      form.onreset=()=>queueMicrotask(syncSubmit);
+    }
+    syncSubmit();
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(sending||!form.isConnected)return;
+      if(register&&!consent?.checked){
+        syncSubmit();message.textContent='Для регистрации нужно согласие на обработку персональных данных.';
+        consent?.focus();return;
+      }
+      if(!client)return originalNotify('Сервис аккаунтов недоступен.');
+      sending=true;syncSubmit();if(consent)consent.disabled=true;message.textContent='';
       const email=$('cloudEmail')?.value.trim(),password=$('cloudPassword')?.value;
       try{
         let result;
-        if(register)result=await client.auth.signUp({email,password,options:{data:{name:$('cloudName').value.trim()},emailRedirectTo:redirect()}});
+        if(register)result=await client.auth.signUp({email,password,options:{data:{name:$('cloudName').value.trim(),personal_data_consent:true,consent_version:consentVersion},emailRedirectTo:redirect()}});
         else if(reset)result=await client.auth.resetPasswordForEmail(email,{redirectTo:redirect()});
         else if(recover)result=await client.auth.updateUser({password});
         else result=await client.auth.signInWithPassword({email,password});
@@ -112,7 +131,7 @@
         else if(register&&!result.data.session)message.textContent='Если регистрация доступна, на почту придёт письмо с подтверждением.';
         else if(reset)message.textContent='Если аккаунт существует, на почту придёт ссылка восстановления.';
         else if(result.data.session)await openSession(result.data.session);
-      }catch(e){message.textContent=({email_address_not_authorized:'Отправка писем на этот адрес пока не разрешена. Обратись к администратору сайта.',email_not_confirmed:'Подтверди электронную почту по ссылке из письма.',invalid_credentials:'Неверная почта или пароль.',over_email_send_rate_limit:'Лимит отправки писем исчерпан. Попробуй позже.'}[e.code]||'Не удалось выполнить запрос. Проверь данные или попробуй позже.');}finally{submit.disabled=false;}
+      }catch(e){message.textContent=({email_address_not_authorized:'Отправка писем на этот адрес пока не разрешена. Обратись к администратору сайта.',email_not_confirmed:'Подтверди электронную почту по ссылке из письма.',invalid_credentials:'Неверная почта или пароль.',over_email_send_rate_limit:'Лимит отправки писем исчерпан. Попробуй позже.'}[e.code]||'Не удалось выполнить запрос. Проверь данные или попробуй позже.');}finally{sending=false;if(consent)consent.disabled=false;syncSubmit();}
     };
   };
   async function openSession(session){
