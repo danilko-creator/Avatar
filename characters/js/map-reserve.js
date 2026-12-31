@@ -318,7 +318,7 @@ function syncField(){
  const build=!old&&!!v&&active.id!=='void',single=!old&&active.id==='attack',wave=active.id==='move'&&a.kind==='mass',zone=active.id==='firezone';
  const k=valueKey()+':'+(a.kind||'')+':'+old;
  if(k!==previousMode){
- previousMode=k;shape=old?6:build?5:g.kind==='line'?2:zone||g.kind==='circle'?1:0;custom=[];protectedIds.clear();boxMode=false;
+ previousMode=k;shape=old||active.id==='lava'?6:build?5:g.kind==='line'?2:zone||g.kind==='circle'?1:0;custom=[];protectedIds.clear();boxMode=false;
  $('box').checked=false;
  }
  const box=build&&boxMode&&!geo.manual;
@@ -329,7 +329,7 @@ function syncField(){
  if(box)n=Math.ceil(dims.w/5)*Math.ceil(dims.d/5);
  if(g.rad)n=1;
  custom=custom.slice(0,n);
- const res=E[s.e].res,[,color,tint]=names[c.e];
+ const res=E[s.e].res,[,color,tint]=active.id==='lava'&&!old?['','#b73c11','#ff700b']:names[c.e];
  rules={a,c,r,n,res,color,tint,safe:g.safe,single,wave,zone,dc:c.avatar?avDC():AvatarRules.dc(s.l,c.mod),title:active.name,build,box,dims,g,layer:g.layer??v?.depth,volume};
  valid=!r.errors.length&&r.cost>=0&&r.load>=0&&(!box||dims.w*dims.h*dims.d<=volume+1e-7);
  $('boxLabel').hidden=!build||geo.manual;
@@ -361,7 +361,7 @@ function shapeCells(aim){
   const m=getMap(),walls=[...(m.barriers||[]),...(m.collision_edges||[])].map(b=>({kind:b.kind,open:b.opened,a:{x:b.ax,y:b.ay},b:{x:b.bx,y:b.by}}));
   const ok=p=>Math.hypot(p.x-actor.x,p.y-actor.y)*5<=rules.c.range+.00001&&G.sightClear(actor,p,walls)&&(!m.fog_enabled||m.gm||G.fogVisible(p,true,m.fog||[]));
   const cells=shapeCells(point),clear=new Set(cells.filter(p=>ok(center(p))).map(key));
-  const occupied=new Set((m.structures||[]).flatMap(b=>b.cells.map(p=>key(toCell(p)))));
+  const occupied=new Set((m.structures||[]).filter(b=>b.element!=='lava').flatMap(b=>b.cells.map(p=>key(toCell(p)))));
   if(rules.build)for(const k of occupied)clear.delete(k);
   const hits=rules.build||geo.manual?[]:m.tokens.filter(t=>t.id!==actor.id&&clear.has(key(toCell(t)))&&ok(t));
   for(const id of protectedIds)if(!hits.some(t=>t.id===id))protectedIds.delete(id);
@@ -379,6 +379,10 @@ function shapeCells(aim){
   if(box)$('hint').textContent='Укажи начальный угол · '+[dims.w,dims.h,dims.d].map(fmt).join(' × ')+' фт.';
   if(geo.manual)$('hint').textContent='Измерение на поле · '+cells.length+' кл.';
   $('guide').textContent=geo.manual?'Выключи свободное измерение для применения.':badWidth?'Проверь ширину фигуры.':bad?'Выбери свободные клетки в пределах досягаемости.':build?'Конструкция останется на карте до удаления.':'';
+  if(active.id==='lava'&&!geo.manual){
+   $('send').textContent='Создать лавовую зону · '+rules.res+' −'+r.cost;
+   $('guide').textContent='Лава останется на доступных клетках до удаления. Поддержание оплачивается вручную.';
+  }
   schedule()
  }
  function paint(context,screen,z){
@@ -425,9 +429,13 @@ function shapeCells(aim){
   if(operation==='apply'&&$('send').disabled)return;
   const {a,c,r,title,zone,wave,single,dc,res,build,dims,layer}=rules;
   const {cells,clear,hits,targets}=selection,rotate=$('boxRotate').checked;
-  const report={title,shape:dims?'По габаритам':single?'Одна цель':cells.length?shapes[shape][0]:'Без области',school:E[s.e].name,zone,wave,single,dc,res,ds:r.ds,bonus:r.bonus,turns:a.turns,force:wave?r.stats[0][1]:null,n:clear.size,blocked:cells.length-clear.size,generic:!['attack','area','firezone'].includes(active.id)&&!wave,details:r.stats.map(([k,v])=>k+' · '+v).join('\n').slice(0,2000)};
+  const report={title,shape:dims?'По габаритам':single?'Одна цель':cells.length?shapes[shape][0]:'Без области',school:E[s.e].name,zone,wave,single,dc,res,ds:r.ds,bonus:r.bonus,turns:a.turns,force:wave?r.stats[0][1]:null,n:clear.size,blocked:cells.length-clear.size,generic:!['attack','area','firezone','lava'].includes(active.id)&&!wave,details:r.stats.map(([k,v])=>k+' · '+v).join('\n').slice(0,2000)};
   const ids=list=>list.map(t=>({id:t.id,revision:t.revision}));
   const payload={token_id:actor.id,revision:actor.revision,expected:h,operation,tech:active.id,element:c.e,cost:r.cost,load:r.load,recovery:r.recovery||0,params:a,report,targets:ids(targets),skipped:ids(hits.filter(t=>protectedIds.has(t.id)))};
+  if(active.id==='lava'&&operation==='apply'){
+   payload.cells=cells.filter(p=>clear.has(key(p))).map(center);
+   report.details+='\nЛовкость · Сл '+dc+' · половина урона при успехе. Не чаще раза за раунд.\nВыбрано ходов · '+a.turns;
+  }
   if(build)Object.assign(payload,{dims,layer,rotate,upkeep:Number(r.stats.find(([l])=>l==='Поддержание')?.[1])||0,cells:cells.map(center)});
   busy=true;root.inert=true;
   try{
@@ -453,9 +461,28 @@ function boxArt(c,screen,z,p,d,rotate,color){
  const q=screen(p.x-.5,p.y-.5),w=(rotate?d.d:d.w)*z/5,h=(rotate?d.w:d.d)*z/5;
  c.fillStyle=color;c.strokeStyle='#fff3cf';c.lineWidth=Math.max(.6,z*.025);c.fillRect(q.x,q.y,w,h);c.strokeRect(q.x,q.y,w,h)
 }
+function lavaArt(c,screen,z,grid,cells){
+ const hex=grid==='hex';
+ for(const p of cells){
+  const q=screen(p.x,p.y);
+  c.save();c.translate(q.x,q.y);c.scale(z,z);c.beginPath();
+  if(hex){for(let i=0;i<6;i++){const a=i*Math.PI/3-Math.PI/6;c.lineTo(Math.cos(a)/Math.sqrt(3),Math.sin(a)/Math.sqrt(3))}c.closePath()}
+  else c.rect(-.5,-.5,1,1);
+  c.clip();c.fillStyle='#812217';c.globalAlpha=.92;c.fill();
+  c.rotate(Math.round(7*p.x+3*p.y)*Math.PI/(hex?3:2));c.lineJoin='round';
+  c.beginPath();
+  for(const line of [[[-.12,-.7],[-.17,-.23],[.05,-.03],[-.06,.27],[.18,.7]],[[-.17,-.23],[-.42,-.10],[-.7,-.14]],[[.05,-.03],[.33,-.1],[.65,-.3]],[[-.06,.27],[-.39,.51],[-.6,.47]],[[.33,-.1],[.44,.17],[.63,.19]]]){
+   c.moveTo(...line[0]);for(const pt of line.slice(1))c.lineTo(...pt)
+  }
+  for(const [color,w] of [['#db3809',.27],['#ff7b08',.135],['#ffe873',.044]]){c.strokeStyle=color;c.lineWidth=w;c.stroke()}
+  c.restore()
+ }
+ if(cells.length&&z>27){const q=screen(cells[0].x,cells[0].y);c.save();c.fillStyle='#47140f';c.fillRect(q.x-z*.31,q.y-z*.41,z*.62,z*.24);c.fillStyle='#fff5bc';c.textAlign='center';c.textBaseline='middle';c.font='bold '+z*.19+'px sans-serif';c.fillText('Лава',q.x,q.y-z*.29);c.restore()}
+}
 function structures(c,screen,z,m){
  c.save();
  for(const b of m.structures||[]){
+  if(b.element==='lava'){lavaArt(c,screen,z,m.grid,b.cells);continue}
   const color=({fire:'#b54520',earth:'#775132',water:'#147bab',air:'#508d92'})[b.element]||'#694786';
   if(b.dims&&m.grid!=='hex'&&b.cells.length===Math.ceil(b.dims.w/5)*Math.ceil(b.dims.d/5)){boxArt(c,screen,z,b.cells[0],b.dims,b.rotate,color);continue}
   for(const p of b.cells){
