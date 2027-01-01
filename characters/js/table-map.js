@@ -522,11 +522,11 @@ function mount(host,api){
  function dock18(){
   bar18.replaceChildren();
   if(!state.scene_id||previewUser)return;
-  bar18.append(controlButton('▱ '+state.scene_name,master()?showScenes:list18),controlButton('◇ Объекты',list18));
+  bar18.append(master()?controlButton('▱ '+state.scene_name,showScenes):el('span',state.scene_name));
   if(!readonly())bar18.append(controlButton('⚄ Кости',()=>chat18(true)));
-  bar18.append(controlButton('Чат'+(unread18?' · '+unread18:''),()=>chat18(false)));
+
   if(place18)bar18.append(controlButton('Отмена',()=>{place18=null;dock18();status.textContent='Размещение отменено'}));
-  else if(free18)bar18.append(controlButton('Завершить расстановку',()=>{free18=false;dock18();closePanel()}));
+  else if(free18)bar18.append(controlButton('Завершить расстановку',()=>{free18=false;dock18();list18();closePanel()}));
   else {const t=state.tokens.find(t=>t.id===chosen18&&t.movable)||state.tokens.find(t=>t.own);if(t)bar18.append(controlButton(t.name+' · '+ft18(budget18(t)),()=>{center18(t);showToken(t.id)}))}
  }
  function panel18(title,mode='world18'){
@@ -543,9 +543,17 @@ function mount(host,api){
   const l=el('label',label),s=el('select');for(const [id,n] of items){const o=el('option',n);o.value=id;s.append(o)}
   if(items.some(([id])=>id===v))s.value=v;l.append(s);root.append(l);return s
  }
+ function drawerObjects18(on){
+  const pane=api.objectDrawer?.();if(!pane)return;
+  pane.hidden= !on;api.objectButton?.()?.setAttribute('aria-expanded',String(on));
+  if(on)list18()
+ }
  function list18(){
-  panel18('Объекты · '+state.scene_name);
-  if(master()&&!readonly())cfg.append(controlButton('+ Объект',()=>edit18()),controlButton(free18?'Завершить расстановку':'Свободная расстановка',()=>{free18=!free18;list18()}));
+  const cfg=api.objectSlot?.();if(!cfg)return;cfg.replaceChildren();
+  if(previewUser)return;
+  cfg.append(el('strong',state.scene_name||'Карта'));
+  if(!props18().length)cfg.append(el('small','На этом этаже пока нет доступных объектов.'));
+  if(master()&&!readonly())cfg.append(controlButton('+ Объект',()=>edit18()),controlButton(free18?'Завершить расстановку':'Свободная расстановка',()=>{free18=!free18;dock18();list18()}));
   cfg.append(el('small','Встань на лестницу, чтобы перейти на другой этаж. Сундук можно открыть с соседней клетки.'));
   for(const o of props18()){
    const row=el('div');row.className='row';
@@ -554,9 +562,9 @@ function mount(host,api){
    cfg.append(row)
   }
  }
- async function change18(o,op,done=list18){if(await mutate('map_object18',{object:o.id,rev:o.rev,op}))done()}
+ async function change18(o,op,done=list18){if(await mutate('map_object18',{object:o.id,rev:o.rev,op})){if(configMode==='world18')closePanel();done()}}
  function placeObject18(data){
-  closePanel();chooseTool('select');place18=data;dock18();status.textContent='Нажми на клетку для размещения · Esc для отмены'
+  drawerObjects18(false);closePanel();chooseTool('select');place18=data;dock18();status.textContent='Нажми на клетку для размещения · Esc для отмены'
  }
  function edit18(o={}){
   panel18(o.id?'Изменить объект':'Новый объект');
@@ -575,7 +583,7 @@ function mount(host,api){
   cfg.append(controlButton(o.id?'Сохранить':'Разместить на карте',async()=>{
    if(k.value==='gate'&&(!dest.value||!tx.reportValidity()||!ty.reportValidity())||k.value==='trap'&&!power.reportValidity())return;
    const data={k:k.value,name:name.value.trim()||types18[k.value],hidden:hidden.checked,body:body.value,power:k.value==='trap'?+power.value:5,dest:dest.value,tx:+tx.value,ty:+ty.value};
-   if(o.id){if(await mutate('map_object18',{...data,object:o.id,rev:o.rev,x:o.x,y:o.y}))list18()}else placeObject18(data)
+   if(o.id){if(await mutate('map_object18',{...data,object:o.id,rev:o.rev,x:o.x,y:o.y})){closePanel();list18()}}else placeObject18(data)
   }))
  }
  function person18(t,op,data={}){
@@ -627,51 +635,75 @@ function mount(host,api){
   const o=props18().find(o=>Math.hypot(q.x-o.x,q.y-o.y)<.42);if(!o)return;
   e.stopImmediatePropagation();inspect18(o)
  },true);
- function messages18(){
+ let chatOpen18=false,draft18='',jump18;
+ function badge18(){
+  const badge=api.badge?.();if(badge)badge.textContent=unread18?String(unread18):'';
+  api.chatButton?.()?.setAttribute('aria-expanded',String(chatOpen18))
+ }
+ function bottom18(){feed18.scrollTop=feed18.scrollHeight;unread18=0;jump18.hidden=true;badge18()}
+ function closeChat18(){chatOpen18=false;const pane=api.chatSlot?.();if(pane){pane.hidden=true;pane.replaceChildren()}badge18()}
+ function messages18(force=false){
+  const pos=feed18.scrollTop,stick=force||feed18.scrollHeight-feed18.clientHeight-pos<35;
   feed18.replaceChildren();
-  for(const m of state.chat18||[]){
+  if(!state.chat18?.length)feed18.append(el('p','Сообщений пока нет.'));
+  for(const m of [...(state.chat18||[])].reverse()){
    const entry=el('article'),target=m.dest?state.contacts18.find(v=>v.id===m.dest)?.name:'';
    entry.append(el('small',m.author+' · '+(m.secret?'Скрыто':m.personal?'Лично'+(target?' → '+target:''):'Всем')+' · '+new Date(m.stamp).toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'})),el('div',m.body));
-   if(m.personal)entry.className='private18';feed18.append(entry)
+   entry.className=(m.mine?'mine18 ':'')+(m.personal?'private18':'');feed18.append(entry)
   }
+  if(stick)bottom18();else{feed18.scrollTop=pos;jump18.hidden=false;badge18()}
  }
  function chat18(dice){
-  unread18=0;panel18(dice?'Бросок костей':'Чат кампании','chat18');
+  if(previewUser||previewBusy||!state.scene_id)return;
+  const pane=api.chatSlot?.();if(!pane)return;
+  if(dice)panel18('Бросок костей','dice18');
+  else{
+   chatOpen18=true;pane.hidden=false;const top=el('div');top.className='head18';
+   const close=controlButton('×',closeChat18);close.setAttribute('aria-label','Закрыть чат');top.append(el('strong','Чат кампании'),close);
+   jump18=controlButton('Новые сообщения ↓',bottom18);jump18.id='jump18';
+   feed18.setAttribute('role','log');feed18.onscroll=()=>{if(feed18.scrollHeight-feed18.scrollTop-feed18.clientHeight<24){unread18=0;jump18.hidden=true;badge18()}};
+   pane.replaceChildren(top,feed18,jump18)
+  }
   if(!readonly()){
-   const dest=select18('Кому',[['all','Всем'],['secret',master()?'Скрытый бросок':'Вслепую мастеру'],...state.contacts18.map(p=>[p.id,'Лично · '+p.name])],channel18);
-   dest.onchange=()=>channel18=dest.value;
-   const send=async data=>{
-    if(!await mutate('map_chat18',{...data,to:dest.value}))return false;
-    if(dest.value==='secret'&&!master())status.textContent='Передано мастеру';
-    if(data.die)closePanel();return true
-   };
+   const box=dice?cfg:el('div');if(!dice){box.className='compose18';pane.append(box)}
+   const dest=select18('Кому',[['all','Всем'],['secret',master()?'Скрыто':'Вслепую мастеру'],...(state.contacts18||[]).map(p=>[p.id,'Лично · '+p.name])],channel18,box);
+   dest.onchange=()=>{if(!dice)channel18=dest.value};
    if(dice){
     const count=input18('Количество',1,'number',1,50),die=select18('Кость',[4,6,8,10,12,20].map(n=>[String(n),'к'+n]),'20'),bonus=input18('Модификатор',0,'number',-999,999);
     count.step=bonus.step='1';
-    cfg.append(controlButton('Бросить',()=>{if(count.reportValidity()&&bonus.reportValidity())send({die:+die.value,count:+count.value,bonus:+bonus.value})}))
+    cfg.append(controlButton('Бросить',async()=>{if(count.reportValidity()&&bonus.reportValidity()&&await mutate('map_chat18',{die:+die.value,count:+count.value,bonus:+bonus.value,to:dest.value})){closePanel();if(dest.value==='secret'&&!master())status.textContent='Передано мастеру'}}))
    }else{
-    const msg=input18('Сообщение','','textarea');msg.maxLength=800;msg.placeholder='Сообщение или /roll 2к6+3';
+    box.append(controlButton('⚄ Кости',()=>chat18(true)));
+    const msg=el('textarea');msg.maxLength=800;msg.rows=2;msg.value=draft18;msg.placeholder='Написать сообщение…';msg.setAttribute('aria-label','Сообщение');msg.oninput=()=>draft18=msg.value;
     const submit=async()=>{
-     const body=msg.value.trim();if(!body)return;
+     const body=msg.value.trim(),to=dest.value;if(!body||send.disabled)return;
      const m=/^\/r(?:oll)?\s+(\d{0,2})[кkd](4|6|8|10|12|20)\s*([+-]\d{1,3})?$/i.exec(body);
      if(!m&&/^\/r(?:oll)?\b/i.test(body)){status.textContent='Пример · /roll 2к6+3';return}
-     if(await send(m?{die:+m[2],count:+(m[1]||1),bonus:+(m[3]||0)}:{body})){msg.value='';feed18.scrollTop=0}
+     send.disabled=true;
+     try{if(await mutate('map_chat18',m?{die:+m[2],count:+(m[1]||1),bonus:+(m[3]||0),to}:{body,to})){
+      if(to==='secret'&&!master())status.textContent='Передано мастеру';
+      if(draft18.trim()===body)draft18=msg.value='';
+      if(chatOpen18){bottom18();msg.focus()}
+     }}finally{send.disabled=false}
     };
-    msg.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit()}};
-    cfg.append(controlButton('Отправить',submit),controlButton('Кости',()=>chat18(true)))
+    msg.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit()}};
+    const send=controlButton('Отправить',submit);send.className='primary';box.append(msg,el('span','Shift + Enter для переноса'),send);msg.focus()
    }
   }
-  cfg.append(feed18);messages18()
+  if(!dice)messages18(true)
  }
  function sync18(old){
+  if(previewUser){drawerObjects18(false);if(chatOpen18)closeChat18()}
+  if(old.scene_id!==state.scene_id||previewUser||JSON.stringify(old.objects18)!==JSON.stringify(state.objects18))list18();
+  if(chatOpen18&&JSON.stringify(old.contacts18)!==JSON.stringify(state.contacts18)){closeChat18();chat18(false)}
   if(old.scene_id!==state.scene_id||previewUser){
-   free18=false;place18=null;toss18=null;effects18=[];chosen18=null;
+   free18=false;place18=null;toss18=null;effects18=[];chosen18=null;list18();
    const mine=state.tokens.find(t=>t.own&&t.kind==='player');
    if(mine&&old.scene_id)center18(mine)
   }
   const msg=state.chat18?.[0];
   if(msg&&msg.id!==old.chat18?.[0]?.id&&old.scene_id&&!previewUser){
-   if(configMode==='chat18'&&!cfg.hidden)messages18();else if(!msg.mine)unread18++;
+   unread18+=(state.chat18||[]).filter(m=>!m.mine&&m.id>(old.chat18?.[0]?.id||0)).length;if(chatOpen18)messages18(msg.mine);else badge18();
    if(msg.rolls?.length)showDice18(msg.rolls,msg.author+' · '+msg.body.split(' · ')[0])
   }
   if(old.scene_id===state.scene_id&&!previewUser){
@@ -766,7 +798,7 @@ function paintFX18(c,screen,u,w,h,g,schedule,ts){
  }
  c.restore()
 }
-  const keydown=e=>{if(e.key==='Escape'){place18=null;dock18()}if((e.key==='Delete'||e.key==='Backspace')&&selectedDrawing&&!gesture&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)&&!document.activeElement?.isContentEditable){const d=(state.drawings||[]).find(x=>x.id===selectedDrawing&&x.editable);if(d&&!readonly()){e.preventDefault();eraseDrawing(d);}return;}if(e.key==='Escape'){if(gesture){const pointer=gesture.id;gesture=null;clearTimeout(holdTimer);if(canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);}chooseTool('select');closePanel();}else if(e.key==='Enter'&&tool==='poly'&&poly.length&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)){e.preventDefault();finishPoly(false);}};window.addEventListener('keydown',keydown);const timer=setInterval(refresh,4000);resize();refresh();return {locate18(u){if(!u||previewUser)return;const t=state.tokens.find(t=>u.kind==='player'?t.kind==='player'&&t.subject===u.user_id:u.npc_id&&t.kind==='npc'&&t.subject===u.npc_id);if(t){center18(t);showToken(t.id)}else status.textContent='Фишка не видна на этом этаже'},due:fxUI.due,refresh,tool:handleTool,previewing:()=>!!previewUser||previewBusy,interacting:()=>!!gesture||moving||pending||previewBusy||queuedMoves.size>0,saving:()=>moving||pending||previewBusy||queuedMoves.size>0,dispose(){fxUI.dispose();disposed=true;++req;clearInterval(timer);clearTimeout(holdTimer);window.removeEventListener('keydown',keydown);observer.disconnect();cancelAnimationFrame(raf);host.replaceChildren();}};
+  const keydown=e=>{if(e.key==='Escape'){place18=null;dock18()}if((e.key==='Delete'||e.key==='Backspace')&&selectedDrawing&&!gesture&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)&&!document.activeElement?.isContentEditable){const d=(state.drawings||[]).find(x=>x.id===selectedDrawing&&x.editable);if(d&&!readonly()){e.preventDefault();eraseDrawing(d);}return;}if(e.key==='Escape'){if(gesture){const pointer=gesture.id;gesture=null;clearTimeout(holdTimer);if(canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);}chooseTool('select');closePanel();}else if(e.key==='Enter'&&tool==='poly'&&poly.length&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)){e.preventDefault();finishPoly(false);}};window.addEventListener('keydown',keydown);const timer=setInterval(refresh,4000);resize();refresh();return {chat18:()=>chatOpen18?closeChat18():chat18(false),objects18:()=>{if(!previewUser&&!previewBusy)drawerObjects18(api.objectDrawer?.()?.hidden)},locate18(u){if(!u||previewUser)return;const t=state.tokens.find(t=>u.kind==='player'?t.kind==='player'&&t.subject===u.user_id:u.npc_id&&t.kind==='npc'&&t.subject===u.npc_id);if(t){center18(t);showToken(t.id)}else status.textContent='Фишка не видна на этом этаже'},due:fxUI.due,refresh,tool:handleTool,previewing:()=>!!previewUser||previewBusy,interacting:()=>!!gesture||moving||pending||previewBusy||queuedMoves.size>0,saving:()=>moving||pending||previewBusy||queuedMoves.size>0,dispose(){fxUI.dispose();disposed=true;++req;clearInterval(timer);clearTimeout(holdTimer);window.removeEventListener('keydown',keydown);observer.disconnect();cancelAnimationFrame(raf);host.replaceChildren();}};
  }
  return {mount,snap,dist,routeFeet,extendRoute,proportional,constrained,conditions,ringMetrics,drawingBounds,drawingHit,transformDrawing};
 })();
