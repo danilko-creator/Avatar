@@ -23,7 +23,7 @@ window.AvatarConditions=(()=>{
  const duration=f=>f.left==null?'До снятия':f.unit==='min'&&f.left%10===0?f.left/10+' мин.':f.left+' раунд'+(f.left%100>=11&&f.left%100<=14?'ов':f.left%10===1?'':[2,3,4].includes(f.left%10)?'а':'ов');
  const safe=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
  function opts(list,current){return list.map(([v,label])=>'<option value="'+safe(v)+'" '+(String(current)===String(v)?'selected':'')+'>'+safe(label)+'</option>').join('')}
- function create({slot,wrap,canvas,get,master,readonly,mutate,select,openToken,button,canPick,metrics,point,logical,schedule}){
+ function create({slot,wrap,canvas,get,master,readonly,mutate,select,openToken,button,canPick,metrics,point,logical,schedule,hit,openCalc}){
   let areas=[],active=false,last='',noticeTimer;
   const tip=document.createElement('div'),menu=document.createElement('dialog'),notice=document.createElement('div');
   tip.className='fx175-tip';menu.className='fx175-modal';notice.className='fx175-notice';tip.hidden=notice.hidden=true;notice.setAttribute('role','status');wrap.append(tip,menu,notice);
@@ -33,6 +33,136 @@ window.AvatarConditions=(()=>{
   const saveText=f=>f.attr?attrNames[f.attr]+' · Сл '+f.dc:'';
   const summary=f=>f.zone?f.zone+' · пока внутри':duration(f)+' · '+source(f)+(f.attr?' · '+saveText(f):'');
   const due=()=>tokens().some(t=>t.fxTurn&&list(t).some(f=>f.attr&&!f.rolled));
+ const dlg=document.createElement('dialog'),bar=document.createElement('div');
+ dlg.className='fx175-modal q177';bar.className='q177bar';bar.hidden=true;wrap.append(dlg,bar);
+ const fieldQ=id=>dlg.querySelector('#'+id),canQ=t=>!!t&&!readonly()&&(master()||t.own);
+ const qbtn=(v,k,cl='')=>'<button type="button" class="'+cl+'" data-q="'+k+'">'+safe(v)+'</button>';
+ const lineQ=(...s)=>'<div class="row">'+s.join('')+'</div>';
+ const modeQ='<label>Режим<select id="qmode">'+opts([['normal','Обычный'],['best','Преимущество'],['worst','Помеха']],'normal')+'</select></label>';
+ const numQ=(id,name,v,min=-99,max=99)=>'<label>'+name+'<input type="number" id="'+id+'" min="'+min+'" max="'+max+'" required value="'+v+'"></label>';
+ let targetQ=null,picked=[],cancelDraft=null;
+ function dialogQ(title,html,fn){
+  dlg.innerHTML='<div class="row between"><h2>'+safe(title)+'</h2>'+qbtn('Закрыть','close')+'</div>'+html;
+  dlg.onclick=e=>{const k=e.target.closest('[data-q]')?.dataset.q;if(!k)return;if(k==='close'){if(cancelDraft)cancelDraft();else dlg.close()}else fn?.(k)};
+  if(!dlg.open)dlg.showModal();dlg.scrollTop=0
+ }
+ function clearQ(){targetQ=null;picked=[];bar.hidden=true;schedule()}
+ function cancelQ(){clearQ();if(cancelDraft)cancelDraft();dlg.close()}
+ dlg.oncancel=e=>{if(cancelDraft){e.preventDefault();cancelDraft()}};
+ const paramsQ=t=>({token_id:t.id,revision:t.revision});
+ async function sendQ(t,op,data={}){
+  if(!canQ(t))return;
+  const ok=await mutate('map_quick',{...paramsQ(t),op,...data});
+  if(ok){if(op==='attack')afterQ(t.id);else if(op!=='slot')pop(get().qlog?.[0]||'Готово');if(op!=='attack'&&find(t.id))openToken(t.id)}
+ }
+ function afterQ(id){
+  const q=get().strikes?.find(r=>r.src===id);
+  if(q)showQ(q);else pop('Атака сохранена')
+ }
+ function quickPanel(t,cfg){
+  if(!canQ(t))return;
+  const box=document.createElement('div');box.className='fx175-box q177box';
+  const pendingQ=get().strikes?.find(r=>r.src===t.id);
+  box.innerHTML='<b>Быстрые действия</b>'+(t.hp!=null?'<small>ХП '+Number(t.hp)+' / '+Number(t.maxHp)+' · Временные '+Number(t.tmp||0)+'</small><progress max="'+Number(t.maxHp)+'" value="'+Number(t.hp)+'"></progress><div class="row"><input aria-label="Хиты" type="number" min="1" max="999" value="5">'+qbtn('− Урон','hurt')+qbtn('+ Лечение','heal')+qbtn('Врем.','temp')+'</div>':'')+
+   (t.canUndoHp?qbtn('↶ Отменить изменение ХП','undo'):'')+lineQ(...[['action','Действие'],['bonus','Бонус'],['reaction','Реакция']].map(([k,v])=>qbtn((t.slots?.[k]?'✓ ':'')+v,k,t.slots?.[k]?'spent177':'')))+
+   lineQ(qbtn(pendingQ?'Итог атаки':'Атака','attack','primary'),qbtn('Бросок к20','roll'));
+  box.onclick=e=>{
+   const k=e.target.closest('[data-q]')?.dataset.q;if(!k)return;
+   if(k==='attack'){
+    if(pendingQ){showQ(pendingQ);return}
+    if(t.slots?.action){pop('Действие уже использовано. Отметка сбрасывается в начале хода. Вне боя сними её вручную.');return}
+    attackQ(t);return
+   }
+   if(k==='roll'){
+    dialogQ('Бросок · '+t.name,'<form><div class="grid">'+modeQ+numQ('qmod','Модификатор',0)+'</div><button class="primary">Бросить к20</button></form>');
+    dlg.querySelector('form').onsubmit=ev=>{ev.preventDefault();dlg.close();sendQ(t,'roll',{mode:fieldQ('qmode').value,mod:+fieldQ('qmod').value})};return
+   }
+   if(k==='undo'){sendQ(t,'undo');return}if(['action','bonus','reaction'].includes(k))sendQ(t,'slot',{slot:k});
+   else{const num=box.querySelector('input');if(num.reportValidity()&&+num.value>0)sendQ(t,k,{amount:+num.value})}
+  };
+  cfg.append(box)
+ }
+ function attackQ(t){
+  dialogQ('Атака · '+t.name,'<h3>Простая</h3><small>Назначь каждой цели свой набор костей.</small>'+lineQ(qbtn('Одиночная','one','primary'),qbtn('Массовая','many'))+
+  (t.reserve&&t.reserve.classId!=='martial'?'<h3>Через калькулятор</h3><small>Выбери цель или область на карте и распредели рассчитанные кости.</small>'+lineQ(qbtn('Одиночная','attack','primary'),qbtn('Массовая','area')):'<small>Стихийные атаки через калькулятор доступны владельцу персонажа или мастеру для подробного NPC со стихией.</small>'),k=>{
+   dlg.close();cancelZ();select();
+   if(k==='attack'||k==='area'){openCalc(t,k);return}
+   targetQ={t,many:k==='many',sid:get().scene_id};picked=[];paintBar()
+  })
+ }
+ function paintBar(){
+  bar.hidden=false;bar.innerHTML='<b>'+safe(targetQ.t.name)+'</b> · '+(targetQ.many?'Выбери фишки · '+picked.length:'Выбери цель')+' '+(targetQ.many&&picked.length?qbtn('Кости','allocate','primary'):'')+qbtn('Отмена','stop');
+  schedule()
+ }
+ bar.onclick=e=>{const k=e.target.closest('[data-q]')?.dataset.q;if(k==='allocate')simpleQ();else if(k)clearQ()};
+ function pickQ(e){
+  const t=hit(point(e));if(!t||t.id===targetQ.t.id){pop('Нажми на другую фишку');return}
+  if(!picked.includes(t.id)&&picked.length>=40){pop('Выбрано 40 целей');return}picked=picked.includes(t.id)?picked.filter(x=>x!==t.id):[...picked,t.id];
+  if(!targetQ.many)simpleQ();else paintBar()
+ }
+ async function simpleQ(){
+  const t=targetQ.t,targets=picked.map(find);clearQ();
+  if(targets.some(x=>!x))return;
+  const args=await distribute(t,targets,null);
+  if(args)await sendQ(t,'attack',args)
+ }
+ function distribute(t,targets,calc){
+  if(targets.length>40){pop('Выбери не более 40 целей');return Promise.resolve(null)}if(!canQ(t)||!targets.length||cancelDraft)return Promise.resolve(null);
+  if(t.slots?.action||get().strikes?.some(r=>r.src===t.id)){pop('Атака уже выполнена. Проверь действия фишки.');return Promise.resolve(null)}
+  const pool={},area=calc?.tech==='area';
+  for(const g of calc?.report.ds||[])pool[g.die]=(pool[g.die]||0)+Number(g.count);
+  const dice=calc?Object.keys(pool).map(Number):[4,6,8,10,12,20];
+  const rows=targets.map((p,j)=>({id:p.id,revision:p.revision,counts:Object.fromEntries(dice.map(s=>[s,calc?Math.floor(pool[s]/targets.length)+Number(j<pool[s]%targets.length):Number(s===8)]))}));
+  return new Promise(resolve=>{
+   const finish=data=>{if(!cancelDraft)return;cancelDraft=null;dlg.close();resolve(data)};
+   cancelDraft=()=>finish(null);
+   function paint(){
+    const left={},totals=rows.map(r=>Object.values(r.counts).reduce((a,b)=>a+b,0));
+    for(const s of dice)left[s]=calc?pool[s]-rows.reduce((n,r)=>n+r.counts[s],0):Infinity;
+    const free=calc?dice.filter(s=>left[s]).map(s=>left[s]+'к'+s).join(' + '):'';
+    fieldQ('qpool').textContent=calc?(free?'Осталось · '+free:'Все кости распределены'):'Всего костей · '+totals.reduce((a,b)=>a+b,0);
+    fieldQ('qsubmit').disabled=!!free||!totals.some(Boolean);
+    rows.forEach(({counts},j)=>{
+     fieldQ('qs'+j).textContent=dice.filter(s=>counts[s]).map(s=>counts[s]+'к'+s).join(' + ')||'Без удара';
+     for(const s of dice)fieldQ('qn'+j+'_'+s).textContent=counts[s]
+    });
+    for(const el of dlg.querySelectorAll('[data-q^="die:"]')){
+     const [,j,s,n]=el.dataset.q.split(':');el.disabled=+n<0?rows[j].counts[s]===0:!left[s]||rows[j].counts[s]>=50||totals[j]>=100
+    }
+   }
+   dialogQ(t.name+' · '+(area||targets.length>1?'Массовая атака':'Одиночная атака'),'<form><p>'+(calc?'Резерв −'+Number(calc.cost)+' · '+dice.map(s=>pool[s]+'к'+s).join(' + ')+'. Переноси кости кнопками − и +.':'Укажи кости урона для каждой цели.')+'</p>'+
+    (area?'<b>Ловкость · Сл '+Number(calc.report.dc)+' · половина при успехе</b>':'<div class="grid">'+modeQ+numQ('qmod','Бонус к атаке',calc?Number(calc.report.dc)-8:0)+'</div>')+
+    '<div id="qpool"></div>'+targets.map((p,j)=>'<section class="fx175-box"><div class="row between"><b>'+safe(p.name)+'</b><strong id="qs'+j+'"></strong></div><div class="dice177">'+dice.map(s=>'<div><b>к'+s+'</b><div>'+qbtn('−','die:'+j+':'+s+':-1')+'<output id="qn'+j+'_'+s+'"></output>'+qbtn('+','die:'+j+':'+s+':1')+'</div></div>').join('')+'</div>'+(calc?'':numQ('qplus'+j,'Бонус урона',0))+'</section>').join('')+
+    '<footer><button id="qsubmit" class="primary">'+(calc?'Потратить резерв и бросить':'Бросить кости')+'</button></footer></form>',k=>{
+     const [,j,s,n]=k.split(':');if(k.startsWith('die:')){rows[j].counts[s]+=+n;paint()}
+    });
+   paint();dlg.querySelector('form').onsubmit=e=>{
+    e.preventDefault();if(fieldQ('qsubmit').disabled)return;
+    const strikes=rows.map((r,j)=>({...r,plus:calc?0:+fieldQ('qplus'+j).value})).filter(r=>Object.values(r.counts).some(Boolean));
+    if(calc)strikes[0].plus=Number(calc.report.bonus)||0;
+    finish({op:'attack',mode:area?'normal':fieldQ('qmode').value,mod:area?0:+fieldQ('qmod').value,strikes})
+   }
+  })
+ }
+ function showQ(q){
+  const gm=master()&&!readonly();
+  dialogQ('Атака · '+q.name,'<form>'+q.rows.map((r,j)=>'<section class="fx175-box"><b>'+safe(r.name)+' · '+safe(r.check)+'</b><p>'+r.rolls.map(d=>'к'+Number(d.die)+' ['+Number(d.roll)+']').join(' + ')+(r.plus?' ('+Number(r.plus)+')':'')+' = '+Number(r.damage)+'</p>'+(gm?'<div class="grid"><label>Результат<select id="result'+j+'">'+opts([['full','Полный урон'],['half','Половина'],['miss','Промах']],'full')+'</select></label>'+numQ('amount'+j,'Итоговый урон',r.damage,0,9999)+'</div>':'')+'</section>').join('')+(q.effect?'<p>При попадании · '+safe(definitions[q.effect.k]?.name)+'</p>':'')+(gm?lineQ(qbtn('Все мимо','reject'),'<button class="primary">Применить</button>'):'Ожидает решения мастера')+'</form>',k=>{if(k==='reject')resolveQ(true)});
+  if(!gm)return;
+  q.rows.forEach((r,j)=>fieldQ('result'+j).onchange=()=>{
+   const v=fieldQ('result'+j).value,n=fieldQ('amount'+j);n.disabled=v==='miss';n.value=v==='miss'?0:v==='half'?Math.floor(r.damage/2):r.damage
+  });
+  dlg.querySelector('form').onsubmit=e=>{e.preventDefault();resolveQ(false)};
+  async function resolveQ(reject){
+   const decisions=q.rows.map((r,j)=>({id:r.id,amount:reject||fieldQ('result'+j).value==='miss'?null:+fieldQ('amount'+j).value}));
+   dlg.close();if(await mutate('map_quick',{op:'resolve',request:q.id,decisions}))pop(get().qlog?.[0]||'Готово')
+  }
+ }
+ function overviewQ(){
+  const pending=get().strikes||[],mine=tokens().filter(canQ);
+  dialogQ('Быстрые действия',pending.map((q,j)=>qbtn('Атака · '+q.name,'p'+j,'primary')).join('')+'<h3>Фишки</h3>'+mine.map((t,j)=>qbtn(t.name,'t'+j)).join('')+'<h3>Журнал действий</h3>'+((get().qlog||[]).map(x=>'<div class="fx175-box">'+safe(x)+'</div>').join('')||'Пока нет бросков'),k=>{
+   if(k[0]==='p')showQ(pending[+k.slice(1)]);else{dlg.close();openToken(mine[+k.slice(1)].id)}
+  })
+ }
  const zones=()=>get().zones||[],adminZ=()=>master()&&!readonly();
  let placement=null,ghost=null;
  const canSee=(z,t,ts=tokens())=>{
@@ -75,7 +205,7 @@ window.AvatarConditions=(()=>{
  function snapZ(e){const p=point(e),q=logical(p.x,p.y);return {...placement.z,...AvatarTableMap.snap(q.x,q.y,get().grid)}}
  canvas.addEventListener('pointermove',e=>{if(placement){ghost=snapZ(e);schedule()}});
  canvas.addEventListener('pointerleave',()=>{ghost=null;schedule()});
- function keyZ(e){if(e.key==='Escape')cancelZ()}
+ function keyZ(e){if(e.key==='Escape'){cancelZ();if(targetQ)clearQ()}}
  document.addEventListener('keydown',keyZ);
 const times176={entry:'при входе',start:'в начале хода',end:'в конце хода'},groups176={all:'Все',ally:'Союзники и источник',enemy:'Противники',others:'Все, кроме источника'};
 function paintZones(ctx,screen,u,ts){
@@ -130,6 +260,7 @@ function zoneEditor(j,aura=true,src=tokens()[0]?.id){
   canvas.addEventListener('pointermove',hover);
   canvas.addEventListener('pointerleave',()=>tip.hidden=true);
   canvas.addEventListener('pointerdown',e=>{
+   if(targetQ&&e.button===0){e.stopImmediatePropagation();pickQ(e);return}
    if(placement&&e.button===0){e.stopImmediatePropagation();const z=snapZ(e),rev=placement.rev;cancelZ();saveZ(z,'place',rev);return}
    const a=hover(e);tip.hidden=true;
    if(a&&e.button===0){e.stopImmediatePropagation();a.f.zone?zoneList():show(a.id,a.f.k)}
@@ -175,7 +306,7 @@ function zoneEditor(j,aura=true,src=tokens()[0]?.id){
     else pop('Данные изменились. Открой фишку ещё раз.')
    }finally{active=false}
   }
-  function panel(t,cfg){
+  function panel(t,cfg){quickPanel(t,cfg);
    const admin=master()&&!readonly();
    if(admin)cfg.append(button('+ Создать ауру',()=>{select();zoneEditor(-1,true,t.id)}));
    for(const z of zones())if(t.effects&&canSee(z,t))cfg.append(button('◎ '+z.name,zoneList));
@@ -240,6 +371,10 @@ function zoneEditor(j,aura=true,src=tokens()[0]?.id){
    }
   }
   function update(){
+   if(targetQ&&(targetQ.sid!==get().scene_id||!canQ(find(targetQ.t.id))))clearQ();
+   const q=wrap.querySelector('[data-map="quick"]'),nq=get().strikes?.length||0;
+   if(q){q.textContent='Действия'+(nq?' · '+nq:'');q.classList.toggle('fx175-mark',!!nq)}
+
    if(placement&&(!adminZ()||placement.sid!==get().scene_id))cancelZ();
    renderTurn();
    tip.hidden=true;
@@ -249,7 +384,7 @@ function zoneEditor(j,aura=true,src=tokens()[0]?.id){
    if(last&&hash!==last&&menu.open&&!active&&!menu.querySelector('form'))menu.close();
    last=hash
   }
-  return {zoneList,augment,paintZones,cancelZ,rings,reset,panel,all,due,pop,update,dispose(){document.removeEventListener('keydown',keyZ);clearTimeout(noticeTimer);menu.close()}}
+  return {overviewQ,distribute,afterQ,cancelQ,marked:id=>picked.includes(id),zoneList,augment,paintZones,cancelZ,rings,reset,panel,all,due,pop,update,dispose(){cancelQ();document.removeEventListener('keydown',keyZ);clearTimeout(noticeTimer);menu.close()}}
  }
  return {create}
 })();

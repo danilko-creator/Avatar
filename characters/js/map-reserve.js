@@ -1,6 +1,6 @@
 window.AvatarReserve=(()=>{
 'use strict';
-function create({root,actor,getMap,snap,schedule,submit,back}){
+function create({root,actor,initialMode,distribute,getMap,snap,schedule,submit,back}){
  const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
  const S=window.AvatarSizes;
  const h=actor.reserve,hex=getMap().grid==='hex',G=window.AvatarMapLightingGeometry;
@@ -393,6 +393,10 @@ function shapeCells(aim){
   const bad=build&&(!cells.length||clear.size!==cells.length||box&&cells.length!==n);
   $('send').disabled=busy||!valid||geo.manual||badWidth||bad||!!n&&!clear.size||!targets.length&&(single||wave||active.id==='area');
   $('send').textContent=(build?'Создать конструкцию':'Применить')+' · '+rules.res+' −'+r.cost;
+  if(distribute&&['attack','area'].includes(active.id)){
+   $('send').textContent='Распределить кости · '+rules.res+' −'+r.cost;
+   $('calcRoll').hidden=true
+  }else $('calcRoll').hidden=false;
   if(!n)$('hint').textContent='Для этой техники область не требуется.';
   if(box)$('hint').textContent='Укажи начальный угол · '+[dims.w,dims.h,dims.d].map(fmt).join(' × ')+' фт.';
   if(geo.manual)$('hint').textContent='Измерение на поле · '+cells.length+' кл.';
@@ -459,6 +463,11 @@ function shapeCells(aim){
    report.details+='\nЛовкость · Сл '+dc+' · половина урона при успехе. Не чаще раза за раунд.\nВыбрано ходов · '+a.turns;
   }
   if(build)Object.assign(payload,{dims,layer,rotate,upkeep:Number(r.stats.find(([l])=>l==='Поддержание')?.[1])||0,cells:cells.map(center)});
+  if(distribute&&operation==='apply'&&['attack','area'].includes(active.id)){
+   const selectionQ=await distribute(actor,targets,payload);
+   if(!selectionQ||!root.isConnected&&root.isConnected!==undefined)return;
+   Object.assign(payload,selectionQ)
+  }
   busy=true;root.inert=true;
   try{
    if(operation==='avEnd'){s.avRounds=0;s.avForm='normal'}
@@ -476,7 +485,7 @@ function shapeCells(aim){
  $('onHit').onchange=()=>{$('fxfields').hidden=!$('onHit').value};
  $('send').onclick=()=>commit('apply');
  $('identity').textContent=actor.name;
- s=buildState({...h,stats:h.stats||{}});if(!h.calcState?.mode)s.mode='area';
+ s=buildState({...h,stats:h.stats||{}});if(initialMode)s.mode=initialMode;else if(!h.calcState?.mode)s.mode='area';
  render();
  return {aim,paint,outline,draw,id:actor.id,validFor:t=>t&&S.rank(t)===S.rank(actor)&&actor.revision===t.revision&&JSON.stringify(t.reserve)===JSON.stringify(h)}
 }
