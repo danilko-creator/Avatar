@@ -96,14 +96,14 @@ function paintZones(ctx,screen,u,ts){
 function zoneEditor(j,aura=true,src=tokens()[0]?.id){
  if(!adminZ()||!src)return;
  const rev=get().zrev,$=id=>menu.querySelector('#'+id),options=opts,line=(...x)=>'<div class="row">'+x.join('')+'</div>',btn=action;
- const z=zones()[j]||{at:aura?'start':'end',r:2,color:aura?'#137897':'#bd421c',hp:0,group:'all',left:null,src,name:aura?'Новая аура':'Новая область',k:'',last:{}};
+ const z=zones()[j]||{aura,at:aura?'start':'end',r:2,color:aura?'#137897':'#bd421c',hp:0,group:'all',left:null,src,name:aura?'Новая аура':'Новая область',k:'',last:{}};
  const sel=(label,id,arr,v)=>'<label>'+label+'<select id="'+id+'">'+options(arr,v)+'</select></label>';
  const num=(label,id,v,min,max,step=1)=>'<label>'+label+'<input required type="number" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'"></label>';
- open('<h2>'+(z.aura?'Аура персонажа':'Область на карте')+'</h2><form id="form176"><div class="grid"><label>Название<input id="zn" maxlength="30" required value="'+safe(z.name)+'"></label>'+sel('Источник','zs',tokens().map(t=>[t.id,t.name]),z.src)+sel('Форма','zf',[[0,'Круг'],[1,'Квадрат']],+!!z.square)+num('От центра до края, фт','zr',z.r*5,5,60,5)+sel('Цели','zg',Object.entries(groups176),z.group)+sel('Состояние внутри','zk',[['','Без состояния'],...conditions],z.k)+num('ХП (+ лечение, − урон)','zh',z.hp,-999,999)+sel('Изменять ХП','zt',Object.entries(times176),z.at)+num('Раунды (0 — до снятия)','zl',z.left||0,0,99)+'<label>Цвет<input id="zc" type="color" value="'+z.color+'"></label></div><p>В бою хиты меняются не чаще раза за раунд для каждой цели. Вход определяется после размещения фишки или области.</p>'+line(btn('Отмена','close'),j>=0?btn('Удалить','zdelete:'+j,'danger'):'','<button class="primary" type="submit">'+(j<0&&!aura?'На карту':'Сохранить')+'</button>')+'</form>');
+ open('<h2>'+(z.aura?'Аура персонажа':'Область на карте')+'</h2><form id="form176"><div class="grid"><label>Название<input id="zn" maxlength="30" required value="'+safe(z.name)+'"></label>'+sel('Источник','zs',tokens().map(t=>[t.id,t.name]),z.src)+(j>=0&&!z.aura?sel('Привязка','zanchor',[['fixed','Оставить на карте'],['aura','Аура вокруг источника']],'fixed'):'')+sel('Форма','zf',[[0,'Круг'],[1,'Квадрат']],+!!z.square)+num('От центра до края, фт','zr',z.r*5,5,60,5)+sel('Цели','zg',Object.entries(groups176),z.group)+sel('Состояние внутри','zk',[['','Без состояния'],...conditions],z.k)+num('ХП (+ лечение, − урон)','zh',z.hp,-999,999)+sel('Изменять ХП','zt',Object.entries(times176),z.at)+num('Раунды (0 — до снятия)','zl',z.left||0,0,99)+'<label>Цвет<input id="zc" type="color" value="'+z.color+'"></label></div><p>В бою хиты меняются не чаще раза за раунд для каждой цели. Вход определяется после размещения фишки или области.</p>'+line(btn('Отмена','close'),j>=0?btn('Удалить','zdelete:'+j,'danger'):'','<button class="primary" type="submit">'+(j<0&&!aura?'На карту':'Сохранить')+'</button>')+'</form>');
  bind({['zdelete:'+j]:()=>saveZ(z,'delete',rev)});$('form176').onsubmit=e=>{
  e.preventDefault();if(!adminZ())return;
  const v=id=>$(id).value;
- const n={...z,name:v('zn').trim()||z.name,src:v('zs'),square:!!+v('zf'),r:+v('zr')/5,group:v('zg'),k:v('zk'),hp:+v('zh'),at:v('zt'),left:+v('zl')||null,color:v('zc')};
+ const n={...z,aura:z.aura||(j>=0&&v('zanchor')==='aura'),name:v('zn').trim()||z.name,src:v('zs'),square:!!+v('zf'),r:+v('zr')/5,group:v('zg'),k:v('zk'),hp:+v('zh'),at:v('zt'),left:+v('zl')||null,color:v('zc')};
  if(j<0&&!aura)placeZ(n,rev);else saveZ(n,'save',rev)
  }
 }
