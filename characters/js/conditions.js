@@ -167,7 +167,7 @@ window.AvatarConditions=(()=>{
  let placement=null,ghost=null;
  const canSee=(z,t,ts=tokens())=>{
   const c=z.aura?ts.find(p=>p.id===z.src):z,same=(t.kind==='npc')===z.npc;
-  if(!c||z.off||z.group==='enemy'&&same||z.group==='ally'&&!same||z.group==='others'&&t.id===z.src)return false;
+  if(!c||Math.abs((c.alt||0)-(t.alt||0))>=z.r*5||z.off||z.group==='enemy'&&same||z.group==='ally'&&!same||z.group==='others'&&t.id===z.src)return false;
   const w=AvatarSizes.width(t)/2,x=Math.max(0,Math.abs(c.x-t.x)-w),y=Math.max(0,Math.abs(c.y-t.y)-w);
   return (z.square?Math.max(x,y):Math.hypot(x,y))<z.r
  };
